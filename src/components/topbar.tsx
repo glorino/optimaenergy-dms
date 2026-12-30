@@ -4,8 +4,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 import type { SessionUser } from "@/lib/auth";
 import { ROLE_LABELS } from "@/lib/brand";
+import BellMenu from "@/components/bell";
 
-function TopbarInner({ user }: { user: SessionUser }) {
+function TopbarInner({ user, unread }: { user: SessionUser; unread: number }) {
   const router = useRouter();
   const params = useSearchParams();
   const [q, setQ] = useState("");
@@ -49,6 +50,7 @@ function TopbarInner({ user }: { user: SessionUser }) {
         </form>
 
         <div className="ml-auto flex items-center gap-3">
+          <BellMenu unread={unread} />
           <span className="hidden rounded-full bg-brand/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-700 ring-1 ring-inset ring-brand/30 md:inline">
             {user.departmentName ?? "All departments"}
           </span>
@@ -69,7 +71,7 @@ function TopbarInner({ user }: { user: SessionUser }) {
   );
 }
 
-export default function Topbar(props: { user: SessionUser }) {
+export default function Topbar(props: { user: SessionUser; unread: number }) {
   return (
     <Suspense fallback={<div className="h-16 border-b border-ink-100 bg-white" />}>
       <TopbarInner {...props} />

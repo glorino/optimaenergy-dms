@@ -25,6 +25,7 @@ export type AuditAction =
   | "document.restored_from_archive"
   | "document.archived"
   | "document.version_added"
+  | "notification.sent"
   | "settings.updated";
 
 interface AuditInput {

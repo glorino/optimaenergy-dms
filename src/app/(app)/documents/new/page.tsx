@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { DOCUMENT_TYPES, PRODUCTS, isAdminRole } from "@/lib/brand";
 import { PageHeader, Alert } from "@/components/ui";
+import RotatingCaption from "@/components/rotating-caption";
 import UploadForm from "./upload-form";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,20 @@ export default async function NewDocumentPage({
     <>
       <PageHeader
         title="File a document"
-        subtitle="Upload a record and tag it with its department, type and filing year."
+        subtitle={
+          <RotatingCaption
+            className="text-sm text-ink-500"
+            captions={[
+              "Upload a record and tag it with its department, type and filing year.",
+              "Every AGO and PMS record — filed, secured and one search away.",
+              "From the archive binder to the cloud — nothing gets lost.",
+              "Department-scoped e-filing with a complete audit trail.",
+              "File once. Find instantly — by year, type, product or reference.",
+              "Your records, your department, your permissions.",
+              "Secured by design — every view and download is logged.",
+            ]}
+          />
+        }
       />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">

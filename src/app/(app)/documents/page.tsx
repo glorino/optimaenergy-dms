@@ -6,6 +6,7 @@ import { DOCUMENT_TYPES, DOCUMENT_STATUSES, PRODUCTS, isAdminRole, productLabel 
 import { canDownloadDocument } from "@/lib/rbac";
 import { PageHeader, Card, Badge, Empty, ProductBadge, formatBytes, formatDate } from "@/components/ui";
 import { FadeIn } from "@/components/motion";
+import RotatingCaption from "@/components/rotating-caption";
 import Pagination from "@/components/pagination";
 import YearFilter from "@/components/year-filter";
 import DocumentFilters from "@/components/document-filters";
@@ -43,7 +44,7 @@ export default async function DocumentsPage({
     status: str("status") || null,
     q: str("q") || "",
     page,
-    pageSize: 20,
+    pageSize: 15,
     sort: (str("sort") as "newest" | "oldest" | "title" | "year") || "newest",
   };
 
@@ -70,9 +71,20 @@ export default async function DocumentsPage({
       <PageHeader
         title="Documents"
         subtitle={
-          isAdminRole(user.role)
-            ? "Every filed record across all departments."
-            : `Records filed in ${user.departmentName ?? "your department"}.`
+          <RotatingCaption
+            className="text-sm text-ink-500"
+            captions={[
+              isAdminRole(user.role)
+                ? "Every filed record across all departments."
+                : `Records filed in ${user.departmentName ?? "your department"}.`,
+              "Every AGO and PMS record — filed, secured and one search away.",
+              "Waybills, stock reports and supplier leases, organised by year.",
+              "File once. Find instantly — by year, type, product or reference.",
+              "Use the year filter to jump straight to a filing period.",
+              "Download where permitted — view-only records open in the browser.",
+              "Secured by design — every view and download is logged.",
+            ]}
+          />
         }
         actions={
           <>

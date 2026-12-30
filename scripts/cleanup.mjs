@@ -38,6 +38,7 @@ const users = await client.query(
     WHERE email LIKE 'mgr.added2.%@optimaenergyresources.com'
        OR email = 'mgr.added2@optimaenergyresources.com'
        OR email LIKE 'smoke.tester.%@optimaenergyresources.com'
+       OR email LIKE 'smoke.staff.%@optimaenergyresources.com'
     RETURNING email`,
 );
 for (const u of users.rows) console.log(`  ✓ removed user ${u.email}`);
@@ -61,6 +62,7 @@ const docs = await client.query(
   `DELETE FROM documents
     WHERE title LIKE 'Round Trip Waybill %'
        OR title LIKE 'View Only Lease %'
+       OR title LIKE 'Pagination Probe %'
        OR department_id IN (
       SELECT id FROM departments
       WHERE name LIKE 'Test Dept %'
@@ -70,6 +72,15 @@ const docs = await client.query(
     RETURNING reference`,
 );
 for (const d of docs.rows) console.log(`  ✓ removed test document ${d.reference}`);
+
+// 2a2. Notifications created by the smoke run.
+const notes = await client.query(
+  `DELETE FROM notifications
+    WHERE title LIKE 'Smoke Notice %'
+       OR title LIKE 'Smoke Broadcast %'
+    RETURNING title`,
+);
+for (const n of notes.rows) console.log(`  ✓ removed notification ${n.title}`);
 
 // 2b. Test departments (never referenced by a document — RESTRICT would fail).
 const depts = await client.query(

@@ -44,13 +44,13 @@ export default function LoginForm() {
     <form onSubmit={onSubmit} className="space-y-4" noValidate>
       {error && <Alert tone="danger">{error}</Alert>}
 
-      <Field label="Email address" htmlFor="email" required>
+      <Field label="Email or username" htmlFor="email" required>
         <input
           id="email"
-          type="email"
+          type="text"
           autoComplete="username"
           className="input"
-          placeholder="you@optimaenergyresources.com"
+          placeholder="you@optimaenergyresources.com or j.okonkwo"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Image from "next/image";
 import { getSession } from "@/lib/auth";
 import { FadeIn } from "@/components/motion";
+import RotatingCaption from "@/components/rotating-caption";
 import LoginForm from "./login-form";
 
 export const dynamic = "force-dynamic";
@@ -105,9 +106,20 @@ export default async function LoginPage({
             <h2 className="text-[26px] font-extrabold tracking-tight text-black">
               Sign in
             </h2>
-            <p className="mt-1.5 text-sm text-ink-500">
-              Use the credentials issued by your administrator.
-            </p>
+            <div className="mt-1.5 min-h-[40px] text-sm text-ink-500">
+              <RotatingCaption
+                className="text-sm text-ink-500"
+                captions={[
+                  "Use the credentials issued by your administrator.",
+                  "Every AGO and PMS record — filed, secured and one search away.",
+                  "Department-scoped access: you only see what belongs to your team.",
+                  "From the archive binder to the cloud — nothing gets lost.",
+                  "File once. Find instantly — by year, type, product or reference.",
+                  "Your records, your department, your permissions.",
+                  "Secured by design — every view and download is logged.",
+                ]}
+              />
+            </div>
 
             {params.reason === "expired" && (
               <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-medium text-amber-800">

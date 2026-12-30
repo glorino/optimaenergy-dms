@@ -11,7 +11,8 @@ import { ROLE_LABELS, type Role } from "@/lib/brand";
 export const dynamic = "force-dynamic";
 
 const loginSchema = z.object({
-  email: z.string().trim().min(3).max(254).email("Enter a valid email address."),
+  // Email address or the unique username issued to the account.
+  email: z.string().trim().min(3, "Enter your email address or username.").max(254),
   password: z.string().min(1, "Password is required."),
 });
 
@@ -69,13 +70,13 @@ export async function POST(req: Request) {
     SELECT u.*, d.name AS department_name
     FROM users u
     LEFT JOIN departments d ON d.id = u.department_id
-    WHERE lower(u.email) = ${email}
+    WHERE lower(u.email) = ${email} OR lower(u.username) = ${email}
     LIMIT 1
   `;
 
   // Constant-shape response: never reveal whether the address exists.
   const genericError = NextResponse.json(
-    { error: "Email or password is incorrect." },
+    { error: "Email, username or password is incorrect." },
     { status: 401 },
   );
 

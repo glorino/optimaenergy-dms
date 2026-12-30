@@ -5,6 +5,7 @@ import { listAudit } from "@/lib/audit";
 import { sql } from "@/lib/db";
 import { isGlobalRole } from "@/lib/brand";
 import { PageHeader, Card, Badge, Empty, formatDateTime } from "@/components/ui";
+import RotatingCaption from "@/components/rotating-caption";
 import Pagination from "@/components/pagination";
 import AuditFilters from "@/components/audit-filters";
 
@@ -101,7 +102,20 @@ export default async function AuditPage({
     <>
       <PageHeader
         title="Audit log"
-        subtitle="Every sensitive action, append-only and tamper-resistant. Retained indefinitely."
+        subtitle={
+          <RotatingCaption
+            className="text-sm text-ink-500"
+            captions={[
+              "Every sensitive action, append-only and tamper-resistant. Retained indefinitely.",
+              "Every AGO and PMS record — filed, secured and one search away.",
+              "From the archive binder to the cloud — nothing gets lost.",
+              "Department-scoped e-filing with a complete audit trail.",
+              "File once. Find instantly — by year, type, product or reference.",
+              "Your records, your department, your permissions.",
+              "Secured by design — every view and download is logged.",
+            ]}
+          />
+        }
         actions={
           <span className="badge bg-brand/15 text-brand-700 ring-brand/40">
             {result.total.toLocaleString()} events

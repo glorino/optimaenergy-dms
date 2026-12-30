@@ -2,6 +2,7 @@ import { requireSession } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ROLE_LABELS, ROLE_CAPABILITIES, type Capability } from "@/lib/brand";
 import { PageHeader, Card, Badge, Avatar, formatDateTime, Alert } from "@/components/ui";
+import RotatingCaption from "@/components/rotating-caption";
 import PasswordForm from "./password-form";
 import SessionsPanel from "./sessions-panel";
 
@@ -57,7 +58,20 @@ export default async function SettingsPage({
     <>
       <PageHeader
         title="Settings"
-        subtitle="Your profile, security and access rights."
+        subtitle={
+          <RotatingCaption
+            className="text-sm text-ink-500"
+            captions={[
+              "Your profile, security and access rights.",
+              "Every AGO and PMS record — filed, secured and one search away.",
+              "From the archive binder to the cloud — nothing gets lost.",
+              "Department-scoped e-filing with a complete audit trail.",
+              "File once. Find instantly — by year, type, product or reference.",
+              "Your records, your department, your permissions.",
+              "Secured by design — every view and download is logged.",
+            ]}
+          />
+        }
       />
 
       {sp.force === "1" && (

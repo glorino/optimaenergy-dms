@@ -5,6 +5,7 @@ import { requireCapability, AuthError } from "@/lib/rbac";
 import { sql } from "@/lib/db";
 import { isAdminRole } from "@/lib/brand";
 import { PageHeader, Card, Badge, Empty, formatDate } from "@/components/ui";
+import RotatingCaption from "@/components/rotating-caption";
 import NewDepartmentDialog from "@/components/new-department-dialog";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,20 @@ export default async function DepartmentsPage() {
     <>
       <PageHeader
         title="Departments"
-        subtitle="Each department is a separate e-filing cabinet. Users only see the cabinet they belong to."
+        subtitle={
+          <RotatingCaption
+            className="text-sm text-ink-500"
+            captions={[
+              "Each department is a separate e-filing cabinet. Users only see the cabinet they belong to.",
+              "Every AGO and PMS record — filed, secured and one search away.",
+              "From the archive binder to the cloud — nothing gets lost.",
+              "Department-scoped e-filing with a complete audit trail.",
+              "File once. Find instantly — by year, type, product or reference.",
+              "Your records, your department, your permissions.",
+              "Secured by design — every view and download is logged.",
+            ]}
+          />
+        }
         actions={
           isAdminRole(user.role) ? <NewDepartmentDialog /> : undefined
         }

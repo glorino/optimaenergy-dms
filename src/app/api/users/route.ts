@@ -110,14 +110,25 @@ export async function POST(req: Request) {
 
     const passwordHash = await hashPassword(data.password);
 
+    // Unique username: the email local-part, numbered when already taken.
+    // (Usernames never contain "@", so login can tell them apart from emails.)
+    const base =
+      data.email.split("@")[0].toLowerCase().replace(/[^a-z0-9._-]/g, "") || "user";
+    let username = base;
+    for (let n = 2; n <= 99; n++) {
+      const clash = await sql`SELECT 1 FROM users WHERE lower(username) = ${username} LIMIT 1`;
+      if (!clash.length) break;
+      username = `${base}${n}`;
+    }
+
     const rows = await sql`
       INSERT INTO users
-        (email, name, password_hash, role, department_id, job_title, phone,
+        (email, username, name, password_hash, role, department_id, job_title, phone,
          is_active, must_change_password, created_by)
       VALUES
-        (${data.email}, ${data.name}, ${passwordHash}, ${data.role}, ${departmentId},
+        (${data.email}, ${username}, ${data.name}, ${passwordHash}, ${data.role}, ${departmentId},
          ${data.jobTitle || null}, ${data.phone || null}, TRUE, TRUE, ${actor.id})
-      RETURNING id, email, name, role, department_id, created_at
+      RETURNING id, email, username, name, role, department_id, created_at
     `;
     const created = rows[0];
 
@@ -133,7 +144,7 @@ export async function POST(req: Request) {
         entityType: "user",
         entityId: created.id as string,
         summary: `Created account for ${data.name} (${ROLE_LABELS[data.role as Role]})`,
-        metadata: { email: data.email, role: data.role, departmentId },
+        metadata: { email: data.email, username, role: data.role, departmentId },
         departmentId,
       },
       { ip, userAgent: clientAgent(req.headers) },

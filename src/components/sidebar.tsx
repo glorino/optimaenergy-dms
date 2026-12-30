@@ -20,6 +20,7 @@ const NAV: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "◧", tint: "bg-brand/25 text-brand-200", show: () => true },
   { href: "/documents", label: "Documents", icon: "🗂", tint: "bg-sky-500/25 text-sky-200", show: () => true },
   { href: "/documents/new", label: "File a document", icon: "＋", tint: "bg-emerald-500/25 text-emerald-200", show: () => true },
+  { href: "/notifications", label: "Notifications", icon: "🔔", tint: "bg-fuchsia-500/25 text-fuchsia-200", show: () => true },
   { href: "/recycle-bin", label: "Recycle bin", icon: "🗑", tint: "bg-rose-500/25 text-rose-200", show: (u) => canSeeRecycleBin(u.role) },
   { href: "/archive", label: "Archive", icon: "🗄", tint: "bg-violet-500/25 text-violet-200", show: (u) => canSeeArchive(u.role) },
   { href: "/departments", label: "Departments", icon: "🏢", tint: "bg-amber-500/25 text-amber-200", show: (u) => isAdminRole(u.role) },
@@ -35,7 +36,7 @@ export default function Sidebar({ user }: { user: SessionUser }) {
   const items = NAV.filter((n) => n.show(user));
 
   const nav = (
-    <nav className="flex-1 space-y-1 px-3 py-4">
+    <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-4">
       {items.map((item, i) => {
         const active =
           item.href === "/dashboard"
@@ -126,8 +127,8 @@ export default function Sidebar({ user }: { user: SessionUser }) {
 
         {nav}
 
-        {/* Current user */}
-        <div className="border-t border-white/10 px-4 py-4">
+        {/* Current user — always pinned and visible, even on short screens */}
+        <div className="shrink-0 border-t border-white/10 px-4 py-4">
           <div className="flex items-center gap-3">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand to-brand-500 text-[13px] font-extrabold text-black">
               {user.name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase()}

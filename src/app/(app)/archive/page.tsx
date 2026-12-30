@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { listArchive, purgeDueDocuments } from "@/lib/documents";
 import { canSeeArchive } from "@/lib/brand";
 import { PageHeader, Card, Badge, Empty, ProductBadge, formatBytes, formatDateTime } from "@/components/ui";
+import RotatingCaption from "@/components/rotating-caption";
 import { FadeIn } from "@/components/motion";
 import RestoreButton from "@/components/restore-button";
 
@@ -31,7 +32,20 @@ export default async function ArchivePage() {
     <>
       <PageHeader
         title="Permanent Archive"
-        subtitle="Records that served their 30-day recycle period. They are never deleted — restore any of them to its folder at any time."
+        subtitle={
+          <RotatingCaption
+            className="text-sm text-ink-500"
+            captions={[
+              "Records that served their 30-day recycle period. They are never deleted — restore any of them to its folder at any time.",
+              "Every AGO and PMS record — filed, secured and one search away.",
+              "From the archive binder to the cloud — nothing gets lost.",
+              "Department-scoped e-filing with a complete audit trail.",
+              "File once. Find instantly — by year, type, product or reference.",
+              "Your records, your department, your permissions.",
+              "Secured by design — every view and download is logged.",
+            ]}
+          />
+        }
         actions={
           <Link href="/recycle-bin" className="btn-ghost px-4 py-2.5">
             🗑 Recycle Bin

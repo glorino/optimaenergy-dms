@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { listRecycleBin, purgeDueDocuments } from "@/lib/documents";
 import { canSeeRecycleBin, productLabel, RECYCLE_BIN_DAYS } from "@/lib/brand";
 import { PageHeader, Card, Badge, Empty, ProductBadge, formatBytes, formatDateTime } from "@/components/ui";
+import RotatingCaption from "@/components/rotating-caption";
 import { FadeIn } from "@/components/motion";
 import RestoreButton from "@/components/restore-button";
 
@@ -32,7 +33,20 @@ export default async function RecycleBinPage() {
     <>
       <PageHeader
         title="Recycle Bin"
-        subtitle={`Deleted records wait here for ${RECYCLE_BIN_DAYS} days — restore any of them to their folder before they move permanently to the Archive.`}
+        subtitle={
+          <RotatingCaption
+            className="text-sm text-ink-500"
+            captions={[
+              `Deleted records wait here for ${RECYCLE_BIN_DAYS} days — restore any of them to their folder before they move permanently to the Archive.`,
+              "Every AGO and PMS record — filed, secured and one search away.",
+              "From the archive binder to the cloud — nothing gets lost.",
+              "Department-scoped e-filing with a complete audit trail.",
+              "File once. Find instantly — by year, type, product or reference.",
+              "Your records, your department, your permissions.",
+              "Secured by design — every view and download is logged.",
+            ]}
+          />
+        }
         actions={
           <Link href="/documents" className="btn-ghost px-4 py-2.5">
             ← Back to documents

@@ -5,6 +5,7 @@ import { requireCapability, AuthError } from "@/lib/rbac";
 import { sql } from "@/lib/db";
 import { ROLE_LABELS, isAdminRole, type Role } from "@/lib/brand";
 import { PageHeader, Card, Badge, Avatar, Empty, formatDateTime } from "@/components/ui";
+import RotatingCaption from "@/components/rotating-caption";
 import NewUserDialog from "@/components/new-user-dialog";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +44,7 @@ export default async function UsersPage({
   `) as unknown as Array<{ id: string; name: string }>;
 
   const rows = (await sql`
-    SELECT u.id, u.name, u.email, u.role, u.is_active, u.job_title,
+    SELECT u.id, u.name, u.email, u.username, u.role, u.is_active, u.job_title,
            u.last_login_at, u.created_at, u.must_change_password,
            d.name AS department_name, d.id AS department_id
     FROM users u
@@ -62,7 +63,7 @@ export default async function UsersPage({
         WHEN 'DEPARTMENT_ADMIN' THEN 2 ELSE 3 END,
       u.name ASC
   `) as unknown as Array<{
-    id: string; name: string; email: string; role: Role; is_active: boolean;
+    id: string; name: string; email: string; username: string | null; role: Role; is_active: boolean;
     job_title: string | null; last_login_at: string | null; created_at: string;
     must_change_password: boolean; department_name: string | null; department_id: string | null;
   }>;
@@ -72,9 +73,20 @@ export default async function UsersPage({
       <PageHeader
         title="Users"
         subtitle={
-          isGlobal
-            ? "Provision accounts and tie each user to a department."
-            : `Accounts in ${user.departmentName}.`
+          <RotatingCaption
+            className="text-sm text-ink-500"
+            captions={[
+              isGlobal
+                ? "Provision accounts and tie each user to a department."
+                : `Accounts in ${user.departmentName}.`,
+              "Every account carries its own unique username and password.",
+              "Every AGO and PMS record — filed, secured and one search away.",
+              "Department-scoped e-filing with a complete audit trail.",
+              "File once. Find instantly — by year, type, product or reference.",
+              "Your records, your department, your permissions.",
+              "Secured by design — every view and download is logged.",
+            ]}
+          />
         }
         actions={<NewUserDialog departments={departments} currentUserRole={user.role} />}
       />
@@ -119,7 +131,14 @@ export default async function UsersPage({
                             <span className="ml-1.5 text-[11px] font-bold text-brand">(you)</span>
                           )}
                         </span>
-                        <span className="block truncate text-xs text-ink-400">{u.email}</span>
+                        <span className="block truncate text-xs text-ink-400">
+                          {u.email}
+                          {u.username && (
+                            <span className="ml-1.5 font-mono font-semibold text-ink-500">
+                              {"@" + u.username}
+                            </span>
+                          )}
+                        </span>
                       </span>
                     </Link>
                   </td>
@@ -154,7 +173,10 @@ export default async function UsersPage({
                   <Avatar name={u.name} size={36} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-black">{u.name}</p>
-                    <p className="truncate text-xs text-ink-400">{u.email}</p>
+                    <p className="truncate text-xs text-ink-400">
+                      {u.email}
+                      {u.username && <span className="font-mono">{" · @" + u.username}</span>}
+                    </p>
                   </div>
                   <Badge tone={ROLE_TONE[u.role]}>{ROLE_LABELS[u.role]}</Badge>
                 </div>

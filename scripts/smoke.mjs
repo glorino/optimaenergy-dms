@@ -54,16 +54,40 @@ async function login(email, password) {
 const RUN = Date.now().toString(36).toUpperCase();
 
 // ------------------------------------ 1b. make the suite idempotent
-// Reset the staff account to a known password via the admin reset flow,
-// which also exercises user.password_reset end-to-end.
-let STAFF_EMAIL = "j.okonkwo@optimaenergyresources.com";
+// Create a disposable Operations staff account and drive the admin
+// password-reset flow on it, so the seeded demo logins are never touched.
+let STAFF_EMAIL = `smoke.staff.${RUN.toLowerCase()}@optimaenergyresources.com`;
 let STAFF_PW = `Smoke#${RUN}!x`;
 {
   const a = await login("admin@optimaenergyresources.com", "Optima#Admin2026");
   check("super admin can sign in", a.status === 200 && a.json?.ok === true, JSON.stringify(a.json));
 
-  // Locate the staff user id by finding their email in the table, then the
-  // nearest preceding detail link. (A fuzzy name regex picks the wrong row.)
+  // Provision the disposable staff member into the Operations department.
+  const newPage = await req("/documents/new", { raw: true });
+  const opsId = (newPage.text.match(/value="([0-9a-f-]{36})">Operations</) ?? [])[1] ?? null;
+
+  if (!opsId) {
+    check("smoke staff account created", false, "Operations department not found on the filing form");
+  } else {
+    const created = await req("/api/users", {
+      method: "POST",
+      body: {
+        name: `Smoke Staff ${RUN}`,
+        email: STAFF_EMAIL,
+        password: "Smoke#Create2026!",
+        role: "STAFF",
+        departmentId: opsId,
+        jobTitle: "QA",
+      },
+    });
+    check(
+      "smoke staff account created",
+      created.status === 200 && created.json?.ok,
+      `${created.status}: ${JSON.stringify(created.json)}`,
+    );
+  }
+
+  // Locate it on the users page, then exercise the admin reset flow.
   const { text } = await req("/users", { raw: true });
   const emailIdx = text.indexOf(STAFF_EMAIL);
   let staffId = null;
@@ -540,6 +564,116 @@ check("staff can sign in", staffLogin.status === 200 && staffLogin.json?.ok === 
   check("super admin can open the Archive", archPage.status === 200, `status=${archPage.status}`);
   const binAdmin = await req("/recycle-bin", { raw: true });
   check("super admin can open the Recycle Bin", binAdmin.status === 200, `status=${binAdmin.status}`);
+}
+
+// ===================================== Notifications ======================
+{
+  // Manager sends to the Account department only.
+  await login("manager@optimaenergyresources.com", "Optima#Manager2026");
+  const form = await req("/documents/new", { raw: true });
+  const accId = (form.text.match(/value="([0-9a-f-]{36})"[^>]*>Account</) ?? [])[1] ?? null;
+  const send = await req("/api/notifications", {
+    method: "POST",
+    body: { title: `Smoke Notice ${RUN}`, body: "Department-scoped smoke message.", departmentIds: accId ? [accId] : [] },
+  });
+  check("manager can send a department notification", send.status === 200 && send.json?.ok,
+    `${send.status}: ${JSON.stringify(send.json)}`);
+
+  // The disposable OPS staff must NOT see a message aimed at Account.
+  await login(STAFF_EMAIL, "Smoke#Changed2026!");
+  const scoped = await req("/api/notifications?limit=50", { raw: true });
+  let scopedJson = null;
+  try { scopedJson = JSON.parse(scoped.text); } catch { /* ignore */ }
+  check(
+    "department notification is hidden from other departments",
+    !scopedJson?.items?.some((n) => n.title === `Smoke Notice ${RUN}`),
+    `unread=${scopedJson?.unread}`,
+  );
+
+  const denied = await req("/api/notifications", {
+    method: "POST",
+    body: { title: "hello there", body: "staff should not be able to send" },
+  });
+  check("staff cannot send notifications", denied.status === 403, `got ${denied.status}`);
+
+  // Broadcast reaches every department.
+  await login("manager@optimaenergyresources.com", "Optima#Manager2026");
+  const bc = await req("/api/notifications", {
+    method: "POST",
+    body: { title: `Smoke Broadcast ${RUN}`, body: "Company-wide smoke message.", departmentIds: [] },
+  });
+  check("manager can broadcast to all departments", bc.status === 200 && bc.json?.ok,
+    `${bc.status}: ${JSON.stringify(bc.json)}`);
+
+  await login(STAFF_EMAIL, "Smoke#Changed2026!");
+  const feed = await req("/api/notifications?limit=50", { raw: true });
+  let feedJson = null;
+  try { feedJson = JSON.parse(feed.text); } catch { /* ignore */ }
+  check("broadcast reaches staff in any department",
+    !!feedJson?.items?.some((n) => n.title === `Smoke Broadcast ${RUN}`),
+    `unread=${feedJson?.unread}`);
+  check("unread count is reported for the bell", (feedJson?.unread ?? 0) >= 1,
+    `unread=${feedJson?.unread}`);
+
+  // The bell badge appears in the topbar while messages are unread.
+  const dash = await req("/dashboard", { raw: true });
+  check("dashboard bell shows an unread badge",
+    /aria-label="Notifications, \d+ unread"/.test(dash.text), "no badge markup");
+
+  const ra = await req("/api/notifications/read-all", { method: "POST" });
+  check("mark-all-read succeeds", ra.status === 200 && ra.json?.ok, JSON.stringify(ra.json));
+  const after = await req("/api/notifications?limit=50", { raw: true });
+  let afterJson = null;
+  try { afterJson = JSON.parse(after.text); } catch { /* ignore */ }
+  check("unread count drops to zero after mark-all-read", afterJson?.unread === 0,
+    `unread=${afterJson?.unread}`);
+
+  const page = await req("/notifications", { raw: true });
+  check("notifications page renders the feed",
+    page.status === 200 && page.text.includes(`Smoke Broadcast ${RUN}`), `status=${page.status}`);
+}
+
+// ============================== Pagination (15 rows) =======================
+{
+  await login("admin@optimaenergyresources.com", "Optima#Admin2026");
+  const newPage = await req("/documents/new", { raw: true });
+  const deptId = (newPage.text.match(/value="([0-9a-f-]{36})"/) ?? [])[1] ?? null;
+  const probes = [];
+
+  for (let i = 0; i < 12 && deptId; i++) {
+    const form = new FormData();
+    form.set("title", `Pagination Probe ${RUN} ${i}`);
+    form.set("documentType", "WAYBILL");
+    form.set("product", "AGO");
+    form.set("departmentId", deptId);
+    form.set("filingYear", "2026");
+    form.set("filingDate", "2026-07-03");
+    form.set("file", new Blob([`pagination probe ${i}`], { type: "text/plain" }), `probe-${i}.txt`);
+    const up = await fetch(`${BASE}/api/documents`, {
+      method: "POST",
+      headers: { Cookie: cookieHeader() },
+      body: form,
+    });
+    const j = await up.json().catch(() => null);
+    if (j?.document?.id) probes.push(j.document.id);
+  }
+  check("seeded pagination probe documents", probes.length === 12, `${probes.length}/12`);
+
+  const rowRe = /class="font-mono text-\[12\.5px\]/g;
+  const p1 = await req("/documents", { raw: true });
+  const rows1 = (p1.text.match(rowRe) ?? []).length;
+  check("documents page 1 shows exactly 15 rows", rows1 === 15, `${rows1} rows`);
+  check("pagination control renders", p1.text.includes("Showing page"),
+    "no pager found");
+
+  const p2 = await req("/documents?page=2", { raw: true });
+  const rows2 = (p2.text.match(rowRe) ?? []).length;
+  const total = Number((p1.text.match(/([\d,]+)<\/span>\s*(?:<!-- -->)?\s*documents/) ?? [])[1]?.replace(/,/g, "")) || 0;
+  check("documents page 2 shows the remainder",
+    total > 15 && rows2 === total - 15, `${rows2} rows of total ${total}`);
+
+  // Soft-delete the probes; cleanup.mjs removes their Recycle Bin rows.
+  for (const id of probes) await req(`/api/documents/${id}`, { method: "DELETE" });
 }
 
 // -------------------------------------------------- logout invalidates session

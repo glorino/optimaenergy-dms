@@ -19,6 +19,9 @@ role-based digital repository.
 | **Document types** | Waybill, Stock Report, Supplier Lease, Invoice, Receipt, LPO, Delivery Note, Agreement, Correspondence, Regulatory, Financial, HR, Other — derived from the archive footage in the supplied video |
 | **Departments** | Trading & Supply, Operations, **Account** (was Finance), Commercial, HSE & Compliance, Human Resources, **Admin**, **Maintenance & Technical**, **Laboratory** (seeded; Managers can add more) |
 | **Access level** | Per document: **View only** (opens in the browser, download refused) or **View & download** — enforced server-side on every request |
+| **Notifications** | In-app messaging: Managers / Dept Admins send to one or more departments (or broadcast to all); the **bell icon** shows an unread badge with a latest-messages dropdown and a *View all* link; full feed + compose on `/notifications` |
+| **Pagination** | Document lists show **15 rows per page** with page controls (filters and year selection are preserved across pages) |
+| **Usernames** | Every account has a unique username (email local-part, numbered on collision) — sign in with **email or username**; staff ship with individually generated passwords (`npm.cmd run staff:credentials`) |
 | **Recycle Bin** | Deleted records stay restorable for **30 days**, then auto-move to the permanent **Archive** (Super Admin only). Nothing is ever destroyed; both support one-click restore |
 | **RBAC** | 4 roles, enforced in the data layer — not just the UI. Staff edit own-dept docs; Dept Admins edit/delete own dept; Manager & Super Admin edit/delete everywhere |
 | **Audit log** | Append-only; a database trigger blocks `UPDATE`/`DELETE` |
@@ -41,6 +44,7 @@ role-based digital repository.
 | Create departments | — | — | ✅ | ✅ |
 | Create users | — | own dept | ✅ | ✅ |
 | Reset passwords | own account | Staff in own dept | ✅ | ✅ |
+| Send notifications (own dept / chosen depts / all) | — | own dept | ✅ | ✅ |
 | Read audit log | — | — | ✅ | ✅ |
 | System settings | — | — | — | ✅ |
 
@@ -81,14 +85,14 @@ dms/
 │   ├── seed.mjs                 # Super Admin + departments + demo documents
 │   ├── reset.mjs                # drop schema → migrate → seed (needs --yes)
 │   ├── cleanup.mjs              # remove smoke-test artefacts
-│   └── smoke.mjs                # 63-check end-to-end verification
+│   └── smoke.mjs                # 78-check end-to-end verification
 ├── src/
 │   ├── lib/                     # auth, rbac, db, mail, storage, audit, documents, security
 │   ├── components/              # UI kit, sidebar, filters, dialogs, toasts
 │   └── app/
 │       ├── login/               # sign-in (brand black/orange panel)
-│       ├── (app)/               # dashboard, documents, departments, users, audit, settings
-│       └── api/                 # auth, users, departments, documents(+download), health
+│       ├── (app)/               # dashboard, documents, notifications, departments, users, audit, settings
+│       └── api/                 # auth, users, departments, documents(+download), notifications, health
 └── public/                      # logo.jpeg, icon.png, favicons
 ```
 
@@ -109,16 +113,21 @@ npm.cmd run dev            # http://localhost:3000
 
 ### Seeded logins
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Super Admin | `admin@optimaenergyresources.com` | `Optima#Admin2026` |
-| Manager | `manager@optimaenergyresources.com` | `Optima#Manager2026` |
-| Dept Admin | `trading.admin@optimaenergyresources.com` | `Optima#Staff2026` |
-| Staff (Operations) | `j.okonkwo@optimaenergyresources.com` | `Optima#Staff2026` |
-| Staff (Account) | `t.balogun@optimaenergyresources.com` | `Optima#Staff2026` |
+Sign in with your **email address or your username** (the short handle shown
+next to each account on the Users page).
 
-> Every persona above can sign in directly (demo accounts are seeded with
-> `must_change_password = FALSE`).
+| Role | Email | Username | Password |
+| --- | --- | --- | --- |
+| Super Admin | `admin@optimaenergyresources.com` | `admin` | `Optima#Admin2026` |
+| Manager | `manager@optimaenergyresources.com` | `manager` | `Optima#Manager2026` |
+| Dept Admin | `trading.admin@optimaenergyresources.com` | `trading.admin` | `Optima#Staff2026` |
+| Staff (Operations) | `j.okonkwo@optimaenergyresources.com` | `j.okonkwo` | `Optaenf89CYN?mg` |
+| Staff (Account) | `t.balogun@optimaenergyresources.com` | `t.balogun` | `Optsyrq95YHA&vu` |
+
+> **Every staff account has a unique username and password.** Re-generate them
+> at any time with `npm.cmd run staff:credentials` — it prints a fresh table
+> (unique username + policy-compliant password per STAFF account) and writes
+> the hashes straight to the database.
 
 > **Demo logins work out of the box** — the seeded personas ship with
 > `must_change_password = FALSE` so every role can be explored immediately.
@@ -133,7 +142,8 @@ npm.cmd run dev            # http://localhost:3000
 | `npm.cmd run db:seed` | Seed Super Admin, departments, demo AGO/PMS documents (`--force` to re-run) |
 | `npm.cmd run db:reset -- --yes` | **Destructive.** Drop schema → migrate → seed |
 | `npm.cmd run db:clean` | Remove smoke-test departments/users and unlock locked accounts |
-| `npm.cmd run verify` | Run the 63-check end-to-end suite against `localhost:3000` |
+| `npm.cmd run staff:credentials` | Generate unique username + password for every staff account (prints a table) |
+| `npm.cmd run verify` | Run the 78-check end-to-end suite against `localhost:3000` |
 
 ---
 
@@ -314,7 +324,7 @@ under the old driver still downloads correctly after you switch.
 npm.cmd run build        # must compile clean
 npm.cmd run start        # serves the production build on :3000
 # in a second terminal:
-npm.cmd run verify       # 63 end-to-end checks against the running server
+npm.cmd run verify       # 78 end-to-end checks against the running server
 ```
 
 The suite covers: health · unauthenticated rejection · bad credentials ·
