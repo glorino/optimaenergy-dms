@@ -199,63 +199,67 @@ are logged (`[mail] send failed`) and never break a request.
 
 ## 8. Deploying to Vercel
 
-Vercel team: **`glopresctechnologies`** (id `team_d8Qc4z5TBALbf2iX3LB0nsKo`)
+Vercel team: **`optima-b0af`** (id `team_e3QWvX8BYEm3oMVcVZLTiDXq`, <https://vercel.com/optima-b0af>)
+GitHub repo: **<https://github.com/glorino/optimaenergy-dms>**
 Production domain: **`optimaenergy.vercel.app`**
 
-### 8.1 Push the project to Git
+### 8.1 Push the project to Git (done — repo exists)
 
 ```powershell
 cd dms
-git init
+git remote -v      # origin → https://github.com/glorino/optimaenergy-dms.git
 git add .
 git commit -m "Optima Energy Resources DMS"
-# then create a repo on GitHub/GitLab and push
+git push origin main     # a push to main auto-deploys production
 ```
 
-`.gitignore` already excludes `node_modules`, `.next`, `.env*` and `*.log`.
+`.gitignore` excludes `node_modules`, `.next`, `.env*`, `.vercel` and `*.log`
+(`.env.example` **is** committed as the safe template).
 
-### 8.2 Import into Vercel
-
-1. <https://vercel.com/new> → import the repository.
-2. Select the **`glopresctechnologies`** team.
-3. Framework preset: **Next.js** (auto-detected). No build overrides needed —
-   `package.json` uses the standard `build` / `start` scripts.
-4. **Do not deploy yet.**
-
-### 8.3 Add the environment variables
-
-Vercel → Project → **Settings → Environment Variables** → add every row from
-§6 for **Production, Preview and Development**. Pay particular attention to:
-
-- `DATABASE_URL` — the Neon **pooled** endpoint (`-pooler` in the host), not the direct one.
-- `SESSION_SECRET` — a fresh secret; a missing/short secret makes every login fail.
-- `SMTP_*` — otherwise notifications silently no-op.
-
-### 8.4 Deploy
-
-**Deployments → Deploy**. On the first deploy:
+### 8.2 Link / import into Vercel (done)
 
 ```powershell
-# Run migrations and seed against the production database from your machine:
-$env:DATABASE_URL = "<production Neon URL>"
-npm.cmd run db:migrate
-npm.cmd run db:seed
+vercel link --yes --scope team_e3QWvX8BYEm3oMVcVZLTiDXq --project optimaenergy
 ```
 
-### 8.5 Attach the domain
+The project already owns the `optimaenergy.vercel.app` domain and has the
+GitHub repository connected, so **every push to `main` deploys production**.
 
-**Settings → Domains → Add** → `optimaenergy.vercel.app`.
-Vercel provisions the TLS certificate automatically.
+### 8.3 Environment variables (set)
 
-### 8.6 Post-deploy checks
+All values from §6 are configured in the project's **production** environment,
+including **`CRON_SECRET`**. The daily purge cron
+(`/api/cron/purge` at `17 3 * * *` UTC) is registered in `vercel.json`
+(Vercel Hobby allows one run per day).
+
+> `SMTP_PASS` is still a placeholder — email notifications are skipped until
+> real Hostinger credentials are added (§7).
+
+### 8.4 Deploy (done)
+
+Production is built and deployed from `main`. Migrations and seed data were
+applied to the Neon database with:
+
+```powershell
+npm.cmd run db:migrate   # applies migrations/*.sql (idempotent)
+npm.cmd run db:seed      # demo departments, users and AGO/PMS documents
+```
+
+### 8.5 Domain (done)
+
+`optimaenergy.vercel.app` is attached to the project as a project domain, so
+it **follows every production deployment** (TLS is provisioned automatically).
+
+### 8.6 Post-deploy checks (last run: all green)
 
 ```powershell
 Invoke-WebRequest https://optimaenergy.vercel.app/api/health
 ```
 → `{"status":"ok","service":"optima-dms",…}`
 
-Then sign in as the Super Admin and confirm:
-dashboard → year filter → upload a file → download it → check `/audit`.
+Verified on production: Super Admin login · dashboard · documents ·
+Recycle Bin · Archive · departments · users · audit log ·
+file download (`attachment`) and inline view (`?view=1`).
 
 ---
 
