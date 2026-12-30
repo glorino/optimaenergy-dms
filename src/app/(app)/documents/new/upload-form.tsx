@@ -1,0 +1,469 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button, Field, Alert } from "@/components/ui";
+import { useToast } from "@/components/toast";
+
+interface Opt {
+  value: string;
+  label: string;
+  full?: string;
+}
+
+const MAX_MB = 25;
+
+export default function UploadForm({
+  departments,
+  defaultDepartmentId,
+  types,
+  products,
+  defaultYear,
+  currentUserName,
+}: {
+  departments: Array<{ id: string; name: string }>;
+  defaultDepartmentId: string;
+  types: Opt[];
+  products: Opt[];
+  defaultYear: number;
+  currentUserName: string;
+}) {
+  const router = useRouter();
+  const { push } = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const [form, setForm] = useState({
+    title: "",
+    description: "",
+    documentType: "",
+    product: "",
+    departmentId: defaultDepartmentId,
+    filingYear: String(defaultYear),
+    filingDate: new Date().toISOString().slice(0, 10),
+    counterparty: "",
+    status: "ACTIVE",
+    confidentiality: "INTERNAL",
+    accessLevel: "VIEW_DOWNLOAD",
+    tags: "",
+  });
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  function set<K extends keyof typeof form>(k: K, v: string) {
+    setForm((f) => ({ ...f, [k]: v }));
+  }
+
+  function onFileChange(f: File | null) {
+    setError(null);
+    if (!f) return setFile(null);
+    if (f.size > MAX_MB * 1024 * 1024) {
+      setError(`That file is ${(f.size / 1048576).toFixed(1)} MB. The limit is ${MAX_MB} MB.`);
+      setFile(null);
+      return;
+    }
+    setFile(f);
+    // Suggest a title from the filename when none is set.
+    if (!form.title) {
+      const base = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+      set("title", base.charAt(0).toUpperCase() + base.slice(1));
+    }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (!file) return setError("Choose a file to upload.");
+    if (!form.title || form.title.trim().length < 3)
+      return setError("Give the document a title of at least 3 characters.");
+    if (!form.documentType) return setError("Select a document type.");
+    if (!form.product) return setError("Select a product.");
+    if (!form.departmentId) return setError("Select a department.");
+
+    setLoading(true);
+    setProgress(15);
+
+    try {
+      const fd = new FormData();
+      Object.entries(form).forEach(([k, v]) => fd.append(k, v));
+      fd.append("file", file);
+
+      setProgress(45);
+
+      // XHR gives us upload progress; fetch does not.
+      const result = await xhrUpload("/api/documents", fd, (p) => setProgress(45 + p * 0.45));
+
+      setProgress(100);
+
+      if (!result.ok) {
+        setError(result.error ?? "Upload failed. Please try again.");
+        setLoading(false);
+        setProgress(0);
+        return;
+      }
+
+      push("success", `Filed as ${result.reference ?? ""}`.trim());
+      router.push(result.redirect ?? "/documents");
+      router.refresh();
+    } catch {
+      setError("Upload failed. Check your connection and try again.");
+      setLoading(false);
+      setProgress(0);
+    }
+  }
+
+  const years: number[] = [];
+  const now = new Date().getFullYear();
+  for (let y = now + 1; y >= 2015; y--) years.push(y);
+
+  return (
+    <form onSubmit={submit} className="card space-y-5 p-5 sm:p-6" noValidate>
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      {/* ------------------------------------------------------ Dropzone */}
+      <div
+        onClick={() => fileRef.current?.click()}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          const f = e.dataTransfer.files?.[0];
+          if (f) onFileChange(f);
+        }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => e.key === "Enter" && fileRef.current?.click()}
+        className={`relative cursor-pointer rounded-xl border-2 border-dashed px-6 py-9 text-center transition ${
+          file
+            ? "border-brand bg-brand/[0.06]"
+            : "border-ink-200 bg-ink-50/60 hover:border-brand hover:bg-brand/[0.04]"
+        }`}
+      >
+        <input
+          ref={fileRef}
+          type="file"
+          className="hidden"
+          accept=".pdf,.jpg,.jpeg,.png,.webp,.tiff,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+          onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
+        />
+
+        {file ? (
+          <div className="flex items-center gap-4 text-left">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-black text-lg text-brand">
+              📄
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-black">{file.name}</p>
+              <p className="mt-0.5 text-xs text-ink-400">
+                {(file.size / 1048576).toFixed(2)} MB · {file.type || "unknown type"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setFile(null);
+                if (fileRef.current) fileRef.current.value = "";
+              }}
+              className="btn-ghost btn-sm shrink-0"
+            >
+              Replace
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-xl bg-brand/15 text-xl">
+              ⬆
+            </div>
+            <p className="text-sm font-bold text-black">
+              Drop your file here, or <span className="text-brand-600">browse</span>
+            </p>
+            <p className="mt-1.5 text-xs text-ink-400">
+              PDF, images, Word, Excel, PowerPoint, CSV or ZIP · up to {MAX_MB} MB
+            </p>
+          </>
+        )}
+
+        {loading && (
+          <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-ink-100">
+            <div
+              className="h-full rounded-full bg-brand transition-all duration-300"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* --------------------------------------------------------- Title */}
+      <Field label="Document title" htmlFor="f-title" required>
+        <input
+          id="f-title"
+          className="input"
+          placeholder="e.g. PMS Waybill — 3rd July 2026"
+          value={form.title}
+          onChange={(e) => set("title", e.target.value)}
+          required
+        />
+      </Field>
+
+      {/* --------------------------------------------------- Type / product */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Document type" htmlFor="f-type" required>
+          <select
+            id="f-type"
+            className="input cursor-pointer"
+            value={form.documentType}
+            onChange={(e) => set("documentType", e.target.value)}
+            required
+          >
+            <option value="">Select type…</option>
+            {types.map((t) => (
+              <option key={t.value} value={t.value}>{t.label}</option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="Product" htmlFor="f-product" required>
+          <select
+            id="f-product"
+            className="input cursor-pointer"
+            value={form.product}
+            onChange={(e) => set("product", e.target.value)}
+            required
+          >
+            <option value="">Select product…</option>
+            {products.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}{p.full ? ` — ${p.full}` : ""}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+
+      {/* ---------------------------------------- Department / year / date */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Department" htmlFor="f-dept" required>
+          <select
+            id="f-dept"
+            className="input cursor-pointer"
+            value={form.departmentId}
+            onChange={(e) => set("departmentId", e.target.value)}
+            required
+          >
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
+            ))}
+          </select>
+        </Field>
+
+        <Field
+          label="Filing year"
+          htmlFor="f-year"
+          required
+          hint="Used by the year filter"
+        >
+          <select
+            id="f-year"
+            className="input cursor-pointer font-bold"
+            value={form.filingYear}
+            onChange={(e) => set("filingYear", e.target.value)}
+            required
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="Filing date" htmlFor="f-date">
+          <input
+            id="f-date"
+            type="date"
+            className="input"
+            value={form.filingDate}
+            onChange={(e) => set("filingDate", e.target.value)}
+          />
+        </Field>
+      </div>
+
+      {/* -------------------------------------------------- Counterparty */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label="Counterparty"
+          htmlFor="f-cp"
+          hint="Supplier, customer or partner on the record"
+        >
+          <input
+            id="f-cp"
+            className="input"
+            placeholder="e.g. AYO GLOBAL / SHIRLEY YA"
+            value={form.counterparty}
+            onChange={(e) => set("counterparty", e.target.value)}
+          />
+        </Field>
+
+        <Field label="Tags" htmlFor="f-tags" hint="Comma-separated, up to 15">
+          <input
+            id="f-tags"
+            className="input"
+            placeholder="waybill, july, lagos"
+            value={form.tags}
+            onChange={(e) => set("tags", e.target.value)}
+          />
+        </Field>
+      </div>
+
+      {/* -------------------------------------------- Status / secrecy */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Status" htmlFor="f-status">
+          <select
+            id="f-status"
+            className="input cursor-pointer"
+            value={form.status}
+            onChange={(e) => set("status", e.target.value)}
+          >
+            <option value="ACTIVE">Active</option>
+            <option value="PENDING_REVIEW">Pending review</option>
+            <option value="ARCHIVED">Archived</option>
+          </select>
+        </Field>
+
+        <Field label="Confidentiality" htmlFor="f-conf" hint="Controls how prominently it is flagged">
+          <select
+            id="f-conf"
+            className="input cursor-pointer"
+            value={form.confidentiality}
+            onChange={(e) => set("confidentiality", e.target.value)}
+          >
+            <option value="PUBLIC">Public</option>
+            <option value="INTERNAL">Internal</option>
+            <option value="CONFIDENTIAL">Confidential</option>
+            <option value="RESTRICTED">Restricted</option>
+          </select>
+        </Field>
+      </div>
+
+      {/* ------------------------------------------- Access level (view/download) */}
+      <fieldset>
+        <legend className="label">
+          Access level<span className="ml-1 text-brand">*</span>
+        </legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {[
+            {
+              value: "VIEW_ONLY",
+              icon: "👁",
+              title: "View only",
+              desc: "Recipients can open the record in the browser but cannot download the file.",
+              active: "border-amber-500 bg-amber-50 ring-2 ring-amber-500/30",
+              idle: "border-ink-200 bg-white hover:border-amber-400 hover:bg-amber-50/50",
+            },
+            {
+              value: "VIEW_DOWNLOAD",
+              icon: "⬇",
+              title: "View & download",
+              desc: "Recipients can open the record and download the original file.",
+              active: "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/30",
+              idle: "border-ink-200 bg-white hover:border-emerald-400 hover:bg-emerald-50/50",
+            },
+          ].map((opt) => {
+            const selected = form.accessLevel === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => set("accessLevel", opt.value)}
+                className={`rounded-xl border p-4 text-left transition ${selected ? opt.active : opt.idle}`}
+              >
+                <span className="flex items-center gap-2">
+                  <span
+                    className={`grid h-7 w-7 place-items-center rounded-full text-[12px] ${
+                      selected
+                        ? opt.value === "VIEW_ONLY"
+                          ? "bg-amber-500 text-black"
+                          : "bg-emerald-500 text-white"
+                        : "bg-ink-100 text-ink-500"
+                    }`}
+                  >
+                    {opt.icon}
+                  </span>
+                  <span className="text-sm font-bold text-black">{opt.title}</span>
+                  <span
+                    className={`ml-auto grid h-4 w-4 place-items-center rounded-full border-2 ${
+                      selected ? "border-current text-current" : "border-ink-300"
+                    }`}
+                    style={selected ? { color: opt.value === "VIEW_ONLY" ? "#d97706" : "#059669" } : undefined}
+                  >
+                    {selected && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+                  </span>
+                </span>
+                <span className="mt-1.5 block text-xs leading-relaxed text-ink-500">{opt.desc}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="hint">
+          View-only records can still be opened by their uploader and by Department Admins and above.
+        </p>
+      </fieldset>
+
+      <Field label="Description" htmlFor="f-desc">
+        <textarea
+          id="f-desc"
+          className="input min-h-[92px] resize-y"
+          placeholder="Optional context — what this record covers, related references…"
+          value={form.description}
+          onChange={(e) => set("description", e.target.value)}
+          maxLength={2000}
+        />
+      </Field>
+
+      <div className="flex flex-col gap-3 border-t border-ink-100 pt-5 sm:flex-row-reverse">
+        <Button type="submit" variant="primary" className="flex-1 py-3 text-[15px]" disabled={loading}>
+          {loading ? `Uploading… ${progress}%` : "File document"}
+        </Button>
+        <Button type="button" variant="ghost" className="py-3" onClick={() => router.back()}>
+          Cancel
+        </Button>
+      </div>
+
+      <p className="text-center text-[12px] text-ink-400">
+        Filing as <strong className="text-ink-600">{currentUserName}</strong> — recorded in the
+        audit log.
+      </p>
+    </form>
+  );
+}
+
+/** Upload with progress reporting. */
+function xhrUpload(
+  url: string,
+  formData: FormData,
+  onProgress: (pct: number) => void,
+): Promise<{ ok: boolean; error?: string; redirect?: string; reference?: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress((e.loaded / e.total) * 100);
+    };
+    xhr.onload = () => {
+      try {
+        const data = JSON.parse(xhr.responseText || "{}");
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve({ ok: true, redirect: data.redirect, reference: data.document?.reference });
+        } else {
+          resolve({ ok: false, error: data.error ?? "Upload failed." });
+        }
+      } catch {
+        resolve({ ok: false, error: "Unexpected server response." });
+      }
+    };
+    xhr.onerror = () => reject(new Error("network"));
+    xhr.send(formData);
+  });
+}

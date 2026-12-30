@@ -1,0 +1,343 @@
+# Optima Energy Resources — Document Management & e-Filing System
+
+A secure, department-scoped e-filing system that replaces Optima Energy Resources'
+physical archive (shelved AGO/PMS binders) with a searchable, year-filtered,
+role-based digital repository.
+
+**Live target:** <https://optimaenergy.vercel.app>
+**Brand colours:** sampled from the supplied logo — `#FF9C08` (orange), `#000000` (black), `#FFFFFF` (white)
+
+---
+
+## 1. What it does
+
+| Capability | Detail |
+| --- | --- |
+| **E-filing** | Upload a file with metadata; the system assigns a reference `OPT/{DEPT}/{TYPE}/{YYYY}/{NNNN}` (e.g. `OPT/OPS/WAYBILL/2026/0001`) |
+| **YEAR filtering** | Every list page — dashboard, documents, audit — filters by filing year, plus the years that actually hold data |
+| **Products** | **AGO — Automotive Gas Oil (diesel)**, **PMS — Premium Motor Spirit (petrol)**, DPK, Jet A-1, Other — full names shown everywhere |
+| **Document types** | Waybill, Stock Report, Supplier Lease, Invoice, Receipt, LPO, Delivery Note, Agreement, Correspondence, Regulatory, Financial, HR, Other — derived from the archive footage in the supplied video |
+| **Departments** | Trading & Supply, Operations, **Account** (was Finance), Commercial, HSE & Compliance, Human Resources, **Admin**, **Maintenance & Technical**, **Laboratory** (seeded; Managers can add more) |
+| **Access level** | Per document: **View only** (opens in the browser, download refused) or **View & download** — enforced server-side on every request |
+| **Recycle Bin** | Deleted records stay restorable for **30 days**, then auto-move to the permanent **Archive** (Super Admin only). Nothing is ever destroyed; both support one-click restore |
+| **RBAC** | 4 roles, enforced in the data layer — not just the UI. Staff edit own-dept docs; Dept Admins edit/delete own dept; Manager & Super Admin edit/delete everywhere |
+| **Audit log** | Append-only; a database trigger blocks `UPDATE`/`DELETE` |
+| **Email** | Branded HTML notifications over Hostinger SMTP |
+| **Storage** | Pluggable: Postgres `BYTEA` (default, zero-config) or Vercel Blob |
+| **UI** | Colourful gradient cards, Framer Motion page/stagger animations and a 7-caption rolling header effect (all respect reduced-motion) |
+
+---
+
+## 2. Roles & permissions
+
+| Capability | Staff | Dept Admin | Manager | Super Admin |
+| --- | :-: | :-: | :-: | :-: |
+| View/file/download documents in **own department** | ✅ | ✅ | ✅ | ✅ |
+| View documents in **all departments** | — | — | ✅ | ✅ |
+| Edit documents (own dept) | ✅ | ✅ | ✅ | ✅ |
+| Delete documents (own dept) → Recycle Bin | — | ✅ | ✅ | ✅ |
+| Restore from the Recycle Bin | — | ✅ | ✅ | ✅ |
+| Restore from the permanent Archive | — | — | — | ✅ |
+| Create departments | — | — | ✅ | ✅ |
+| Create users | — | own dept | ✅ | ✅ |
+| Reset passwords | own account | Staff in own dept | ✅ | ✅ |
+| Read audit log | — | — | ✅ | ✅ |
+| System settings | — | — | — | ✅ |
+
+**View-only records:** the uploader and anyone with delete rights (Dept Admin+)
+can still download them; everyone else with access can only open them in the
+browser (`?disposition=inline`). The gate lives in
+`canDownloadDocument()` + the download route, so a shared URL cannot bypass it.
+
+> **Department scoping is enforced in the data layer** (`departmentScope` /
+> `assertDepartmentAccess` in `src/lib/rbac.ts`), so hiding a link in the UI is
+> never the only thing standing between a user and another department's records.
+
+Requirements encoded in `src/lib/brand.ts`:
+- `GLOBAL_ROLES = ["SUPER_ADMIN", "MANAGER"]` → *"the Manager and Super Admin can see all departments"*.
+- `ADMIN_ROLES = ["SUPER_ADMIN", "MANAGER"]` → only they create departments and login profiles.
+- The Manager sets the password directly when provisioning an account.
+
+---
+
+## 3. Tech stack
+
+- **Next.js 15** (App Router) + **TypeScript** + **Tailwind CSS**
+- **Neon Postgres** via `@neondatabase/serverless` (HTTP driver — no pool to exhaust on Vercel)
+- **Sessions**: opaque 32-byte token, SHA-256 hashed at rest, JWT-signed `httpOnly` cookie, idle + absolute expiry, revocable, CSRF double-submit
+- **bcryptjs** (cost 12) · **zod** validation · **jose** JWT · **nodemailer** SMTP
+- **Rate limiting**: Postgres-backed sliding window (survives cold starts)
+- **Audit**: append-only table; `BEFORE UPDATE/DELETE` trigger raises an exception
+
+---
+
+## 4. Project structure
+
+```
+dms/
+├── migrations/001_init.sql      # schema, indexes, append-only audit trigger
+├── scripts/
+│   ├── migrate.mjs              # idempotent migration runner
+│   ├── seed.mjs                 # Super Admin + departments + demo documents
+│   ├── reset.mjs                # drop schema → migrate → seed (needs --yes)
+│   ├── cleanup.mjs              # remove smoke-test artefacts
+│   └── smoke.mjs                # 63-check end-to-end verification
+├── src/
+│   ├── lib/                     # auth, rbac, db, mail, storage, audit, documents, security
+│   ├── components/              # UI kit, sidebar, filters, dialogs, toasts
+│   └── app/
+│       ├── login/               # sign-in (brand black/orange panel)
+│       ├── (app)/               # dashboard, documents, departments, users, audit, settings
+│       └── api/                 # auth, users, departments, documents(+download), health
+└── public/                      # logo.jpeg, icon.png, favicons
+```
+
+---
+
+## 5. Local development
+
+```powershell
+cd dms
+npm.cmd install            # npm.ps1 is blocked by PowerShell execution policy
+cp .env.example .env.local # then fill in the values (see §6)
+
+npm.cmd run db:migrate     # apply migrations to Neon
+npm.cmd run db:seed        # create the Super Admin + demo data
+
+npm.cmd run dev            # http://localhost:3000
+```
+
+### Seeded logins
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Super Admin | `admin@optimaenergyresources.com` | `Optima#Admin2026` |
+| Manager | `manager@optimaenergyresources.com` | `Optima#Manager2026` |
+| Dept Admin | `trading.admin@optimaenergyresources.com` | `Optima#Staff2026` |
+| Staff (Operations) | `j.okonkwo@optimaenergyresources.com` | `Optima#Staff2026` |
+| Staff (Account) | `t.balogun@optimaenergyresources.com` | `Optima#Staff2026` |
+
+> Every persona above can sign in directly (demo accounts are seeded with
+> `must_change_password = FALSE`).
+
+> **Demo logins work out of the box** — the seeded personas ship with
+> `must_change_password = FALSE` so every role can be explored immediately.
+> In production, provisioning still forces a password change on first login,
+> and you should rotate every seeded password.
+
+### Database commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm.cmd run db:migrate` | Apply pending `migrations/*.sql` (idempotent) |
+| `npm.cmd run db:seed` | Seed Super Admin, departments, demo AGO/PMS documents (`--force` to re-run) |
+| `npm.cmd run db:reset -- --yes` | **Destructive.** Drop schema → migrate → seed |
+| `npm.cmd run db:clean` | Remove smoke-test departments/users and unlock locked accounts |
+| `npm.cmd run verify` | Run the 63-check end-to-end suite against `localhost:3000` |
+
+---
+
+## 6. Environment variables
+
+Copy `.env.example` → `.env.local`, then set the **same values** in
+Vercel → Project → Settings → Environment Variables.
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `DATABASE_URL` | ✅ | Neon **pooled** connection string with `sslmode=require` |
+| `SESSION_SECRET` | ✅ | 48 random bytes, base64url: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+| `SMTP_HOST` | ✅ | `smtp.hostinger.com` |
+| `SMTP_PORT` | ✅ | `465` |
+| `SMTP_SECURE` | ✅ | `true` |
+| `SMTP_USER` | ✅ | Your Hostinger mailbox address |
+| `SMTP_PASS` | ✅ | That mailbox's password (see §7) |
+| `SMTP_FROM` | ✅ | `Optima Energy Resources <noreply@yourdomain.com>` |
+| `NEXT_PUBLIC_APP_URL` | ✅ | `https://optimaenergy.vercel.app` |
+| `STORAGE_DRIVER` | — | `postgres` (default) or `blob` |
+| `BLOB_READ_WRITE_TOKEN` | if `blob` | Vercel Blob read/write token |
+| `SESSION_TTL_HOURS` | — | default `12` |
+| `SESSION_IDLE_MINUTES` | — | default `120` |
+| `MAX_UPLOAD_MB` | — | default `25` |
+| `LOGIN_MAX_ATTEMPTS` | — | default `5` |
+| `LOGIN_LOCK_MINUTES` | — | default `15` |
+| `CRON_SECRET` | — | Bearer token for `/api/cron/purge` (hourly Recycle-Bin → Archive sweep, defined in `vercel.json`). Generate with the same one-liner as `SESSION_SECRET` |
+
+> `.env.local` is git-ignored. **Never** commit real credentials.
+
+---
+
+## 7. Hostinger SMTP setup
+
+Hostinger is used **only for email** — the application itself runs on Vercel.
+
+1. **hPanel → Emails → Create a mailbox**, e.g. `noreply@yourdomain.com`.
+   Set a strong password — this is `SMTP_PASS`.
+2. Confirm the DNS records Hostinger shows (they are usually auto-configured:
+   SPF, DKIM, DMARC). Without SPF/DKIM, Gmail/Outlook will mark the mail spam.
+3. Connection details:
+   ```
+   Host:     smtp.hostinger.com
+   Port:     465
+   Security: SSL/TLS (SMTP_SECURE=true)
+   Auth:     the full mailbox address + its password
+   ```
+4. Put them in `.env.local` locally and in Vercel's environment variables.
+5. Verify connectivity:
+   ```powershell
+   Test-NetConnection smtp.hostinger.com -Port 465
+   ```
+
+**Notifications sent** (branded HTML, `src/lib/mail.ts`):
+account invitation · temporary password · password changed · password reset ·
+document filed (to everyone in the department) · document deleted ·
+account disabled / re-enabled.
+
+If SMTP credentials are missing or invalid the app still works — mail failures
+are logged (`[mail] send failed`) and never break a request.
+
+---
+
+## 8. Deploying to Vercel
+
+Vercel team: **`glopresctechnologies`** (id `team_d8Qc4z5TBALbf2iX3LB0nsKo`)
+Production domain: **`optimaenergy.vercel.app`**
+
+### 8.1 Push the project to Git
+
+```powershell
+cd dms
+git init
+git add .
+git commit -m "Optima Energy Resources DMS"
+# then create a repo on GitHub/GitLab and push
+```
+
+`.gitignore` already excludes `node_modules`, `.next`, `.env*` and `*.log`.
+
+### 8.2 Import into Vercel
+
+1. <https://vercel.com/new> → import the repository.
+2. Select the **`glopresctechnologies`** team.
+3. Framework preset: **Next.js** (auto-detected). No build overrides needed —
+   `package.json` uses the standard `build` / `start` scripts.
+4. **Do not deploy yet.**
+
+### 8.3 Add the environment variables
+
+Vercel → Project → **Settings → Environment Variables** → add every row from
+§6 for **Production, Preview and Development**. Pay particular attention to:
+
+- `DATABASE_URL` — the Neon **pooled** endpoint (`-pooler` in the host), not the direct one.
+- `SESSION_SECRET` — a fresh secret; a missing/short secret makes every login fail.
+- `SMTP_*` — otherwise notifications silently no-op.
+
+### 8.4 Deploy
+
+**Deployments → Deploy**. On the first deploy:
+
+```powershell
+# Run migrations and seed against the production database from your machine:
+$env:DATABASE_URL = "<production Neon URL>"
+npm.cmd run db:migrate
+npm.cmd run db:seed
+```
+
+### 8.5 Attach the domain
+
+**Settings → Domains → Add** → `optimaenergy.vercel.app`.
+Vercel provisions the TLS certificate automatically.
+
+### 8.6 Post-deploy checks
+
+```powershell
+Invoke-WebRequest https://optimaenergy.vercel.app/api/health
+```
+→ `{"status":"ok","service":"optima-dms",…}`
+
+Then sign in as the Super Admin and confirm:
+dashboard → year filter → upload a file → download it → check `/audit`.
+
+---
+
+## 9. File storage
+
+Vercel's filesystem is **ephemeral** — writes to `/tmp` vanish between
+invocations — so bytes never touch the container.
+
+| Driver | Behaviour | When |
+| --- | --- | --- |
+| `postgres` *(default)* | Bytes stored in `document_files.content` (`BYTEA`) | Zero-config; fine for typical office documents |
+| `blob` | Bytes stored in Vercel Blob; the row keeps the key + URL | Recommended once files get large or numerous |
+
+Set `STORAGE_DRIVER=blob` and `BLOB_READ_WRITE_TOKEN` (Vercel → Storage →
+Blob → connect to the project). The token is read at request time, so you can
+switch drivers **without a redeploy of code** — only re-upload existing files.
+
+The selection is recorded per document (`storage_driver`), so a document filed
+under the old driver still downloads correctly after you switch.
+
+---
+
+## 10. Security model
+
+- **Authentication** — opaque 32-byte session token; only its SHA-256 hash is
+  stored, so a database leak cannot be replayed as a session. Cookies are
+  `httpOnly`, `Secure`, `SameSite=Lax`, and signed with JWT (`jose`).
+- **Expiry** — idle timeout (default 120 min) *and* absolute lifetime (12 h);
+  `DELETE /api/auth/logout` revokes server-side immediately.
+- **Password policy** — 10+ characters with upper, lower, digit and symbol;
+  bcrypt cost 12.
+- **Lockout** — 5 failed attempts locks the account for 15 minutes (tunable).
+  Login responses never reveal whether an address exists.
+- **CSRF** — double-submit token on state-changing requests.
+- **Rate limiting** — Postgres-backed sliding window on login, password change
+  and upload; survives serverless cold starts.
+- **RBAC** — capabilities declared per role; department scope applied in SQL.
+- **Audit** — every privileged action records actor, IP, user agent and a
+  human-readable summary. The table is append-only at the database level.
+- **Headers** — `X-Frame-Options: DENY`, `nosniff`, HSTS, referrer policy,
+  permissions policy (set in `next.config.mjs`).
+- **Uploads** — MIME allow-list (PDF, images, Office, CSV, TXT, ZIP), size cap,
+  SHA-256 recorded, random object keys, `nosniff` + `no-store` on download.
+- **Download** — re-authorises on *every* request; a shared URL cannot bypass
+  department scoping.
+
+---
+
+## 11. Verification
+
+```powershell
+npm.cmd run build        # must compile clean
+npm.cmd run start        # serves the production build on :3000
+# in a second terminal:
+npm.cmd run verify       # 63 end-to-end checks against the running server
+```
+
+The suite covers: health · unauthenticated rejection · bad credentials ·
+lockout · Super Admin cross-department visibility · year filter · staff
+department isolation (and that staff are refused departments/users/audit) ·
+password reset → forced change · department/user provisioning rules ·
+**upload → download byte-for-byte round trip** · anonymous download refusal ·
+Manager global visibility · **view-only upload → inline view allowed, download
+refused (403)** · **delete → Recycle Bin listing → restore → back in the
+listing** · staff blocked from Recycle Bin/Archive · Super Admin can open both ·
+logout revocation.
+
+It cleans up after itself (`scripts/cleanup.mjs`), so the seeded demo data
+stays presentable.
+
+---
+
+## 12. Reference format
+
+```
+OPT / {DEPT} / {TYPE} / {YYYY} / {NNNN}
+ └─   └─ OPS, TRD, ACC, ADM, MNT, LAB, …    └─ sequence, zero-padded
+      └─ WAYBILL, STOCK_REPORT, …            └─ filing year
+```
+
+Example: `OPT/OPS/WAYBILL/2026/0001`
+
+---
+
+© {year} Optima Energy Resources. All rights reserved.

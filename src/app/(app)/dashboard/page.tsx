@@ -1,0 +1,278 @@
+import Link from "next/link";
+import { requireSession } from "@/lib/auth";
+import { dashboardStats } from "@/lib/documents";
+import { sql } from "@/lib/db";
+import { isGlobalRole, isAdminRole, filingYears, productLabel } from "@/lib/brand";
+import {
+  PageHeader, Stat, Card, Empty, ProductBadge, formatBytes, timeAgo,
+} from "@/components/ui";
+import { FadeIn, RiseCard, Stagger, StaggerItem } from "@/components/motion";
+import RotatingCaption from "@/components/rotating-caption";
+import YearFilter from "@/components/year-filter";
+
+export const dynamic = "force-dynamic";
+
+const TYPE_LABELS: Record<string, string> = {
+  WAYBILL: "Waybill", STOCK_REPORT: "Stock Report", SUPPLIER_LEASE: "Supplier Lease",
+  INVOICE: "Invoice", RECEIPT: "Receipt", PURCHASE_ORDER: "Purchase Order",
+  DELIVERY_NOTE: "Delivery Note", AGREEMENT: "Agreement", CORRESPONDENCE: "Correspondence",
+  REGULATORY: "Regulatory", FINANCIAL: "Financial", HUMAN_RESOURCE: "Human Resource",
+  OTHER: "Other",
+};
+
+/** Cycling chart palette — keeps every bar visually distinguishable. */
+const BAR_COLORS = [
+  "from-brand-500 to-brand",
+  "from-sky-500 to-sky-400",
+  "from-emerald-500 to-emerald-400",
+  "from-violet-500 to-violet-400",
+  "from-rose-500 to-rose-400",
+  "from-amber-500 to-amber-400",
+  "from-indigo-500 to-indigo-400",
+  "from-cyan-500 to-cyan-400",
+];
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ year?: string }>;
+}) {
+  const user = await requireSession();
+  const params = await searchParams;
+  const year = params.year ? Number(params.year) : null;
+
+  const [stats, deptCount, userCount] = await Promise.all([
+    dashboardStats(user, year),
+    // Global roles see every active department; everyone else sees only theirs.
+    isGlobalRole(user.role)
+      ? sql`SELECT count(*)::int AS c FROM departments WHERE is_active`
+      : user.departmentId
+        ? sql`SELECT count(*)::int AS c FROM departments WHERE is_active AND id = ${user.departmentId}`
+        : Promise.resolve([{ c: 0 }]),
+    isAdminRole(user.role)
+      ? sql`SELECT count(*)::int AS c FROM users WHERE is_active`
+      : Promise.resolve([{ c: 0 }]),
+  ]);
+
+  const years = await filingYears();
+  const knownYears = new Set(stats.years);
+  const options = years.filter((y) => knownYears.has(y) || y === new Date().getFullYear());
+
+  const global = isGlobalRole(user.role);
+
+  return (
+    <>
+      <PageHeader
+        title={`Welcome back, ${user.name.split(" ")[0]}`}
+        subtitle={
+          global ? (
+            <RotatingCaption className="text-sm text-ink-500" />
+          ) : (
+            `Overview of ${user.departmentName ?? "your department"}.`
+          )
+        }
+        actions={
+          <>
+            <YearFilter options={options} current={year} />
+            <Link href="/documents/new" className="btn-primary px-4 py-2.5">
+              ＋ File document
+            </Link>
+          </>
+        }
+      />
+
+      {/* -------------------------------------------------------- Stats */}
+      <Stagger className="grid grid-cols-2 gap-4 lg:grid-cols-4" gap={0.08}>
+        <StaggerItem>
+          <Stat
+            tone="brand"
+            icon="🗂"
+            label="Documents filed"
+            value={stats.total.toLocaleString()}
+            hint={year ? `Filing year ${year}` : "All years"}
+          />
+        </StaggerItem>
+        <StaggerItem>
+          <Stat
+            tone="sky"
+            icon="🏢"
+            label="Departments"
+            value={deptCount[0]?.c ?? 0}
+            hint={global ? "Active" : "Visible to you"}
+          />
+        </StaggerItem>
+        <StaggerItem>
+          <Stat
+            tone="emerald"
+            icon="💾"
+            label="Storage used"
+            value={formatBytes(stats.bytes)}
+            hint={`${stats.active} active · ${stats.archived} archived`}
+          />
+        </StaggerItem>
+        <StaggerItem>
+          <Stat
+            tone="violet"
+            icon={isAdminRole(user.role) ? "👥" : "🪪"}
+            label={isAdminRole(user.role) ? "Active users" : "Your department"}
+            value={isAdminRole(user.role) ? (userCount[0]?.c ?? 0) : (user.departmentName ?? "—")}
+            hint={isAdminRole(user.role) ? "Enabled accounts" : "Scoped access"}
+          />
+        </StaggerItem>
+      </Stagger>
+
+      {/* ------------------------------------------------------- Charts */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <RiseCard className="card p-5 sm:p-6">
+          <div className="mb-5 flex items-center justify-between">
+            <h2 className="text-base font-bold text-black">By document type</h2>
+            <Link href="/documents" className="text-[13px] font-semibold text-brand-600 hover:underline">
+              View all →
+            </Link>
+          </div>
+          {stats.byType.length ? (
+            <BarList
+              rows={stats.byType.map((r) => ({ key: TYPE_LABELS[r.key] ?? r.key, count: r.count }))}
+            />
+          ) : (
+            <p className="py-6 text-center text-sm text-ink-400">No documents yet.</p>
+          )}
+        </RiseCard>
+
+        <RiseCard delay={0.08} className="card p-5 sm:p-6">
+          <div className="mb-5 flex items-center justify-between">
+            <h2 className="text-base font-bold text-black">By department</h2>
+            {isAdminRole(user.role) && (
+              <Link href="/departments" className="text-[13px] font-semibold text-brand-600 hover:underline">
+                Manage →
+              </Link>
+            )}
+          </div>
+          {stats.byDepartment.length ? (
+            <BarList rows={stats.byDepartment} />
+          ) : (
+            <p className="py-6 text-center text-sm text-ink-400">No documents yet.</p>
+          )}
+        </RiseCard>
+      </div>
+
+      {/* ------------------------------------------------------- Recent */}
+      <FadeIn className="mt-6">
+        <Card padded={false} className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-ink-100 bg-gradient-to-r from-brand/[0.09] via-transparent to-sky-500/[0.07] px-5 py-4 sm:px-6">
+            <h2 className="text-base font-bold text-black">Recently filed</h2>
+            <Link href="/documents" className="text-[13px] font-semibold text-brand-600 hover:underline">
+              All documents →
+            </Link>
+          </div>
+
+          {stats.recent.length ? (
+            <div className="divide-y divide-ink-100">
+              {stats.recent.map((d) => (
+                <Link
+                  key={String(d.id)}
+                  href={`/documents/${d.id}`}
+                  className="flex items-center gap-4 px-5 py-3.5 transition hover:bg-brand/[0.05] sm:px-6"
+                >
+                  <span
+                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm ${
+                      d.product === "AGO"
+                        ? "bg-amber-100 text-amber-700"
+                        : d.product === "PMS"
+                          ? "bg-sky-100 text-sky-700"
+                          : "bg-ink-100 text-ink-500"
+                    }`}
+                    title={productLabel(String(d.product))}
+                  >
+                    {d.product === "AGO" ? "🛢" : d.product === "PMS" ? "⛽" : "📄"}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-black">
+                      {String(d.title)}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-ink-400">
+                      {String(d.reference)} · {String(d.department_name)} ·{" "}
+                      {TYPE_LABELS[String(d.document_type)] ?? String(d.document_type)}
+                    </span>
+                  </span>
+                  <span className="hidden shrink-0 text-right sm:block">
+                    <ProductBadge product={String(d.product)} />
+                    <span className="mt-1 block text-[11px] text-ink-400">
+                      {timeAgo(String(d.created_at))}
+                    </span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="px-5 py-8 sm:px-6">
+              <Empty
+                icon="🗂"
+                title="No documents filed yet"
+                description={
+                  user.role === "STAFF"
+                    ? "Documents filed in your department will appear here."
+                    : "Start by filing your first AGO or PMS record — waybills, stock reports and leases."
+                }
+                action={
+                  <Link href="/documents/new" className="btn-primary px-4 py-2.5">
+                    ＋ File your first document
+                  </Link>
+                }
+              />
+            </div>
+          )}
+        </Card>
+      </FadeIn>
+
+      {/* --------------------------------------------------- Quick guide */}
+      {user.role !== "STAFF" && (
+        <Stagger className="mt-6 grid gap-4 sm:grid-cols-3" gap={0.1}>
+          {[
+            { t: "1 · Create a department", d: "Set up the e-filing cabinet for each unit.", href: "/departments", tint: "from-brand/20 to-brand/[0.04]", dot: "bg-brand" },
+            { t: "2 · Add your people", d: "Provision logins tied to that department.", href: "/users", tint: "from-sky-500/15 to-sky-500/[0.04]", dot: "bg-sky-500" },
+            { t: "3 · File by year", d: "Tag every record with its filing year for instant retrieval.", href: "/documents/new", tint: "from-emerald-500/15 to-emerald-500/[0.04]", dot: "bg-emerald-500" },
+          ].map((s) => (
+            <StaggerItem key={s.t}>
+              <Link
+                href={s.href}
+                className={`card card-hover block h-full bg-gradient-to-br ${s.tint} p-5`}
+              >
+                <p className="flex items-center gap-2 text-[13px] font-bold text-black">
+                  <span className={`h-2 w-2 rounded-full ${s.dot}`} />
+                  {s.t}
+                </p>
+                <p className="mt-2 text-sm leading-relaxed text-ink-500">{s.d}</p>
+                <span className="mt-3 inline-block text-[13px] font-semibold text-black transition group-hover:translate-x-1">
+                  Open →
+                </span>
+              </Link>
+            </StaggerItem>
+          ))}
+        </Stagger>
+      )}
+    </>
+  );
+}
+
+function BarList({ rows }: { rows: Array<{ key: string; count: number }> }) {
+  const max = Math.max(...rows.map((r) => r.count), 1);
+  return (
+    <div className="space-y-3.5">
+      {rows.map((r, i) => (
+        <div key={r.key}>
+          <div className="mb-1.5 flex items-baseline justify-between gap-3">
+            <span className="truncate text-[13px] font-semibold text-ink-700">{r.key}</span>
+            <span className="shrink-0 text-[13px] font-bold text-black">{r.count}</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-ink-100">
+            <div
+              className={`h-full rounded-full bg-gradient-to-r ${BAR_COLORS[i % BAR_COLORS.length]} transition-all duration-700`}
+              style={{ width: `${Math.max(6, (r.count / max) * 100)}%` }}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

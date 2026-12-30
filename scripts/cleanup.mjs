@@ -1,0 +1,108 @@
+// Removes smoke-test artefacts so the database stays presentable.
+//
+//   node scripts/cleanup.mjs
+//
+// Deletes departments and users created by scripts/_smoke.mjs, unlocks any
+// account the test locked out, and drops orphaned sessions. Never touches the
+// seeded departments, the Super Admin, or real filed documents.
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+for (const file of [".env.local", ".env"]) {
+  const p = path.join(root, file);
+  if (!existsSync(p)) continue;
+  for (const line of (await readFile(p, "utf8")).split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (!m) continue;
+    let v = m[2];
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'")))
+      v = v.slice(1, -1);
+    if (process.env[m[1]] === undefined) process.env[m[1]] = v;
+  }
+}
+
+const { Client } = await import("pg");
+const client = new Client({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+});
+await client.connect();
+
+// 1. Test users (identified by the RUN suffix embedded in their address).
+const users = await client.query(
+  `DELETE FROM users
+    WHERE email LIKE 'mgr.added2.%@optimaenergyresources.com'
+       OR email = 'mgr.added2@optimaenergyresources.com'
+       OR email LIKE 'smoke.tester.%@optimaenergyresources.com'
+    RETURNING email`,
+);
+for (const u of users.rows) console.log(`  ✓ removed user ${u.email}`);
+
+// The test once reset the wrong row — restore that seeded account to its
+// original seed credentials so the documented logins keep working.
+const { default: bcrypt } = await import("bcryptjs");
+await client.query(
+  `UPDATE users
+   SET password_hash = $1, must_change_password = FALSE,
+       failed_attempts = 0, locked_until = NULL
+   WHERE email = 'trading.admin@optimaenergyresources.com'`,
+  [await bcrypt.hash("Optima#Staff2026", 12)],
+);
+console.log("  ✓ restored trading.admin seed credentials");
+
+// 2. Documents filed into test departments — including any sitting in the
+//    Recycle Bin after the soft-delete change (RESTRICT would block the
+//    department delete below while a document row still points at it).
+const docs = await client.query(
+  `DELETE FROM documents
+    WHERE title LIKE 'Round Trip Waybill %'
+       OR title LIKE 'View Only Lease %'
+       OR department_id IN (
+      SELECT id FROM departments
+      WHERE name LIKE 'Test Dept %'
+         OR name LIKE 'Manager Created %'
+         OR name IN ('Sneaky Dept', 'Test Department', 'Manager Created')
+    )
+    RETURNING reference`,
+);
+for (const d of docs.rows) console.log(`  ✓ removed test document ${d.reference}`);
+
+// 2b. Test departments (never referenced by a document — RESTRICT would fail).
+const depts = await client.query(
+  `DELETE FROM departments
+    WHERE name LIKE 'Test Dept %'
+       OR name LIKE 'Manager Created %'
+       OR name IN ('Sneaky Dept', 'Test Department', 'Manager Created')
+    RETURNING name`,
+);
+for (const d of depts.rows) console.log(`  ✓ removed department ${d.name}`);
+
+// 3. Unlock anything the test locked out.
+const unlocked = await client.query(
+  `UPDATE users SET locked_until = NULL, failed_attempts = 0
+   WHERE locked_until IS NOT NULL OR failed_attempts > 0
+   RETURNING email`,
+);
+for (const u of unlocked.rows) console.log(`  ✓ unlocked ${u.email}`);
+
+// 4. Orphaned sessions (their user row is gone).
+const orphans = await client.query(
+  `DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users) RETURNING 1`,
+);
+console.log(`  ✓ removed ${orphans.rowCount} orphaned session(s)`);
+
+const counts = await client.query(
+  `SELECT (SELECT count(*) FROM departments) AS departments,
+          (SELECT count(*) FROM users) AS users,
+          (SELECT count(*) FROM documents) AS documents`,
+);
+console.log(
+  `\n  Database now: ${counts.rows[0].departments} departments, ` +
+    `${counts.rows[0].users} users, ${counts.rows[0].documents} documents`,
+);
+
+await client.end();
