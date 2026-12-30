@@ -160,7 +160,7 @@ Vercel → Project → Settings → Environment Variables.
 | `MAX_UPLOAD_MB` | — | default `25` |
 | `LOGIN_MAX_ATTEMPTS` | — | default `5` |
 | `LOGIN_LOCK_MINUTES` | — | default `15` |
-| `CRON_SECRET` | — | Bearer token for `/api/cron/purge` (hourly Recycle-Bin → Archive sweep, defined in `vercel.json`). Generate with the same one-liner as `SESSION_SECRET` |
+| `CRON_SECRET` | — | Bearer token for `/api/cron/purge` (daily Recycle-Bin → Archive sweep at 03:17 UTC, defined in `vercel.json`). The Recycle Bin page also sweeps opportunistically, so records never wait longer than a day |
 
 > `.env.local` is git-ignored. **Never** commit real credentials.
 

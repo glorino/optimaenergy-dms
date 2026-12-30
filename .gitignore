@@ -14,3 +14,5 @@ next-env.d.ts.local
 
 # Real credentials live only in .env.local — never commit them.
 # (.env.example is the safe template and IS committed.)
+.vercel
+.env*
