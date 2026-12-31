@@ -121,8 +121,8 @@ next to each account on the Users page).
 | Super Admin | `admin@optimaenergyresources.com` | `admin` | `Optima#Admin2026` |
 | Manager | `manager@optimaenergyresources.com` | `manager` | `Optima#Manager2026` |
 | Dept Admin | `trading.admin@optimaenergyresources.com` | `trading.admin` | `Optima#Staff2026` |
-| Staff (Operations) | `j.okonkwo@optimaenergyresources.com` | `j.okonkwo` | `Optaenf89CYN?mg` |
-| Staff (Account) | `t.balogun@optimaenergyresources.com` | `t.balogun` | `Optsyrq95YHA&vu` |
+| Staff (Operations) | `j.okonkwo@optimaenergyresources.com` | `j.okonkwo` | `Optima!Okonkwo26` |
+| Staff (Account) | `t.balogun@optimaenergyresources.com` | `t.balogun` | `Optima!Balogun26` |
 
 > **Every staff account has a unique username and password.** Re-generate them
 > at any time with `npm.cmd run staff:credentials` — it prints a fresh table
