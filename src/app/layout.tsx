@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { APP_ORIGIN } from "@/lib/app-url";
 import "./globals.css";
 
 const inter = Inter({
@@ -9,9 +10,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL ?? "https://optimaenergy.vercel.app",
-  ),
+  metadataBase: new URL(APP_ORIGIN),
   title: {
     default: "Optima Energy Resources — Document Management System",
     template: "%s · Optima Energy Resources",

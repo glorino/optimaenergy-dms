@@ -4,6 +4,8 @@
 //   Black surface  #000000   Orange mark  #FF9C08   White wordmark #FFFFFF
 // ============================================================================
 
+import { APP_ORIGIN } from "@/lib/app-url";
+
 export const BRAND = {
   name: "Optima Energy Resources",
   shortName: "Optima Energy",
@@ -12,7 +14,7 @@ export const BRAND = {
   black: "#000000",
   white: "#FFFFFF",
   // Production origin — swap here if the domain changes
-  url: process.env.NEXT_PUBLIC_APP_URL ?? "https://optimaenergy.vercel.app",
+  url: APP_ORIGIN,
   supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "support@optimaenergyresources.com",
 } as const;
 

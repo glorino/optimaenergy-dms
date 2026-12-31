@@ -3,6 +3,8 @@
 // Fails fast at boot rather than deep inside a request handler.
 // ---------------------------------------------------------------------------
 
+import { APP_ORIGIN } from "@/lib/app-url";
+
 function required(name: string, fallback?: string): string {
   const v = process.env[name] ?? fallback;
   if (!v) {
@@ -30,8 +32,8 @@ export const env = {
   SMTP_PASS: required("SMTP_PASS"),
   SMTP_FROM: process.env.SMTP_FROM ?? "Optima Energy Resources <noreply@optimaenergyresources.com>",
 
-  // App
-  APP_URL: process.env.NEXT_PUBLIC_APP_URL ?? "https://optimaenergy.vercel.app",
+  // App — always the production origin (see src/lib/app-url.ts)
+  APP_URL: APP_ORIGIN,
   APP_NAME: process.env.NEXT_PUBLIC_APP_NAME ?? "Optima Energy Resources",
   SUPPORT_EMAIL: process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "support@optimaenergyresources.com",
   NODE_ENV: process.env.NODE_ENV ?? "development",
