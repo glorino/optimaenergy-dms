@@ -13,6 +13,8 @@
     "db:reset": "node scripts/reset.mjs",
     "db:clean": "node scripts/cleanup.mjs",
     "staff:credentials": "node scripts/staff-credentials.mjs",
+    "brand:assets": "node scripts/brand-assets.mjs",
+    "personas": "node scripts/personas.mjs",
     "verify": "node scripts/smoke.mjs"
   },
   "dependencies": {

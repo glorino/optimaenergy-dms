@@ -28,6 +28,7 @@ role-based digital repository.
 | **Email** | Branded HTML notifications over Hostinger SMTP |
 | **Storage** | Pluggable: Postgres `BYTEA` (default, zero-config) or Vercel Blob |
 | **UI** | Colourful gradient cards, Framer Motion page/stagger animations and a 7-caption rolling header effect (all respect reduced-motion) |
+| **Branding & sharing** | Company logo drives the browser favicon (`favicon.ico` + 32/64/apple/maskable PNGs) and the 1200×630 link-preview card (`og.png`) that WhatsApp, iMessage, Slack and Teams show when `optimaenergy.vercel.app` is shared |
 
 ---
 
@@ -116,18 +117,28 @@ npm.cmd run dev            # http://localhost:3000
 Sign in with your **email address or your username** (the short handle shown
 next to each account on the Users page).
 
-| Role | Email | Username | Password |
-| --- | --- | --- | --- |
-| Super Admin | `admin@optimaenergyresources.com` | `admin` | `Optima#Admin2026` |
-| Manager | `manager@optimaenergyresources.com` | `manager` | `Optima#Manager2026` |
-| Dept Admin | `trading.admin@optimaenergyresources.com` | `trading.admin` | `Optima#Staff2026` |
-| Staff (Operations) | `j.okonkwo@optimaenergyresources.com` | `j.okonkwo` | `Optima!Okonkwo26` |
-| Staff (Account) | `t.balogun@optimaenergyresources.com` | `t.balogun` | `Optima!Balogun26` |
+**Every person has their own login** — one named account per department, so the
+audit log attributes every view, upload, edit and download to an individual
+(no shared accounts, no way to pass work around).
 
-> **Every staff account has a unique username and password.** Re-generate them
-> at any time with `npm.cmd run staff:credentials` — it prints a fresh table
-> (unique username + policy-compliant password per STAFF account) and writes
-> the hashes straight to the database.
+| Role | Department | Email | Username | Password |
+| --- | --- | --- | --- | --- |
+| Super Admin | — | `admin@optimaenergyresources.com` | `admin` | `Optima#Admin2026` |
+| Manager | — | `manager@optimaenergyresources.com` | `manager` | `Optima#Manager2026` |
+| Dept Admin | Trading & Supply | `trading.admin@optimaenergyresources.com` | `trading.admin` | `Optima#Staff2026` |
+| Staff | Operations | `j.okonkwo@optimaenergyresources.com` | `j.okonkwo` | `Optima!Okonkwo26` |
+| Staff | Account | `t.balogun@optimaenergyresources.com` | `t.balogun` | `Optima!Balogun26` |
+| Staff | Commercial | `c.eze@optimaenergyresources.com` | `c.eze` | `Optima!Eze26` |
+| Staff | HSE & Compliance | `f.bello@optimaenergyresources.com` | `f.bello` | `Optima!Bello26` |
+| Staff | Human Resources | `g.adeyemi@optimaenergyresources.com` | `g.adeyemi` | `Optima!Adeyemi26` |
+| Staff | Admin | `i.sule@optimaenergyresources.com` | `i.sule` | `Optima!Sule26` |
+| Staff | Maintenance & Technical | `p.obi@optimaenergyresources.com` | `p.obi` | `Optima!Obi26` |
+| Staff | Laboratory | `n.umeh@optimaenergyresources.com` | `n.umeh` | `Optima!Umeh26` |
+
+> **Adding more people.** Every department can hold as many individuals as you
+> need — create them in **Users → New user** (username and password are
+> generated uniquely for each) or run `npm.cmd run personas` to re-print this
+> table. `npm.cmd run staff:credentials` rotates every STAFF password.
 
 > **Demo logins work out of the box** — the seeded personas ship with
 > `must_change_password = FALSE` so every role can be explored immediately.
@@ -143,6 +154,8 @@ next to each account on the Users page).
 | `npm.cmd run db:reset -- --yes` | **Destructive.** Drop schema → migrate → seed |
 | `npm.cmd run db:clean` | Remove smoke-test departments/users and unlock locked accounts |
 | `npm.cmd run staff:credentials` | Generate unique username + password for every staff account (prints a table) |
+| `npm.cmd run personas` | Print all 11 logins; create any missing one-per-department accounts (`--print` to only print) |
+| `npm.cmd run brand:assets` | Rebuild favicon.ico, tab/apple icons and the 1200×630 `og.png` social card from the company logo (needs `sharp`) |
 | `npm.cmd run verify` | Run the 78-check end-to-end suite against `localhost:3000` |
 
 ---
