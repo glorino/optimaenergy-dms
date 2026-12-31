@@ -220,7 +220,7 @@ cd dms
 git remote -v      # origin → https://github.com/glorino/optimaenergy-dms.git
 git add .
 git commit -m "Optima Energy Resources DMS"
-git push origin main     # a push to main auto-deploys production
+git push origin main     # code is on GitHub; production is released with §8.4
 ```
 
 `.gitignore` excludes `node_modules`, `.next`, `.env*`, `.vercel` and `*.log`
@@ -232,8 +232,12 @@ git push origin main     # a push to main auto-deploys production
 vercel link --yes --scope team_e3QWvX8BYEm3oMVcVZLTiDXq --project optimaenergy
 ```
 
-The project already owns the `optimaenergy.vercel.app` domain and has the
-GitHub repository connected, so **every push to `main` deploys production**.
+The project already owns the `optimaenergy.vercel.app` domain.
+
+> **Auto-deploy is not connected yet.** The Vercel account has no GitHub login
+> method, so `vercel git connect` fails — either connect GitHub at
+> <https://vercel.com/settings/account/login-methods> (then pushes to `main`
+> deploy production), or release manually with §8.4.
 
 ### 8.3 Environment variables (set)
 
@@ -245,10 +249,16 @@ including **`CRON_SECRET`**. The daily purge cron
 > `SMTP_PASS` is still a placeholder — email notifications are skipped until
 > real Hostinger credentials are added (§7).
 
-### 8.4 Deploy (done)
+### 8.4 Deploy (manual release — done)
 
-Production is built and deployed from `main`. Migrations and seed data were
-applied to the Neon database with:
+Production is built and released from `main` with the Vercel CLI:
+
+```powershell
+cd dms
+& "C:\Users\glori\AppData\Roaming\npm\vercel.cmd" deploy --prod --yes --token <VERCEL_TOKEN>
+```
+
+Migrations and seed data were applied to the Neon database with:
 
 ```powershell
 npm.cmd run db:migrate   # applies migrations/*.sql (idempotent)
@@ -267,8 +277,10 @@ Invoke-WebRequest https://optimaenergy.vercel.app/api/health
 ```
 → `{"status":"ok","service":"optima-dms",…}`
 
-Verified on production: Super Admin login · dashboard · documents ·
-Recycle Bin · Archive · departments · users · audit log ·
+Verified on production: Super Admin login · manager login · dept-admin login ·
+both staff logins **by email and by username** (8 sign-ins total) · dashboard ·
+documents with **15-row pagination** · Recycle Bin · Archive · departments ·
+users · audit log · notifications feed + bell unread badge ·
 file download (`attachment`) and inline view (`?view=1`).
 
 ---
@@ -335,7 +347,10 @@ password reset → forced change · department/user provisioning rules ·
 Manager global visibility · **view-only upload → inline view allowed, download
 refused (403)** · **delete → Recycle Bin listing → restore → back in the
 listing** · staff blocked from Recycle Bin/Archive · Super Admin can open both ·
-logout revocation.
+logout revocation · **notifications** (send to a department, targeted vs
+broadcast visibility, unread counts, mark-all-read, staff cannot send) ·
+**pagination** (15 rows on page 1, remainder on page 2) · **username logins**
+(sign in as staff by username, unique usernames on user creation).
 
 It cleans up after itself (`scripts/cleanup.mjs`), so the seeded demo data
 stays presentable.

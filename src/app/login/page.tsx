@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Image from "next/image";
 import { getSession } from "@/lib/auth";
 import { FadeIn } from "@/components/motion";
-import RotatingCaption from "@/components/rotating-caption";
+import HeroHeadline from "./hero-headline";
 import LoginForm from "./login-form";
 
 export const dynamic = "force-dynamic";
@@ -55,13 +55,8 @@ export default async function LoginPage({
             <span className="badge bg-brand/15 text-brand ring-brand/40">
               Document Management &amp; e-Filing
             </span>
-            <h1 className="mt-5 text-[42px] font-extrabold leading-[1.08] tracking-tight">
-              Every file,
-              <br />
-              <span className="text-brand">digitised</span> and
-              <br />
-              exactly where it belongs.
-            </h1>
+            {/* Seven three-line headlines roll through this focus line. */}
+            <HeroHeadline className="mt-5 text-[42px] font-extrabold leading-[1.08] tracking-tight" />
             <p className="mt-5 max-w-md text-[15px] leading-relaxed text-ink-300">
               Retire the shelved arch files. AGO and PMS waybills, stock reports,
               supplier leases and correspondence — filed by department, searchable
@@ -106,20 +101,9 @@ export default async function LoginPage({
             <h2 className="text-[26px] font-extrabold tracking-tight text-black">
               Sign in
             </h2>
-            <div className="mt-1.5 min-h-[40px] text-sm text-ink-500">
-              <RotatingCaption
-                className="text-sm text-ink-500"
-                captions={[
-                  "Use the credentials issued by your administrator.",
-                  "Every AGO and PMS record — filed, secured and one search away.",
-                  "Department-scoped access: you only see what belongs to your team.",
-                  "From the archive binder to the cloud — nothing gets lost.",
-                  "File once. Find instantly — by year, type, product or reference.",
-                  "Your records, your department, your permissions.",
-                  "Secured by design — every view and download is logged.",
-                ]}
-              />
-            </div>
+            <p className="mt-1.5 text-sm text-ink-500">
+              Use the credentials issued by your administrator.
+            </p>
 
             {params.reason === "expired" && (
               <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-medium text-amber-800">
