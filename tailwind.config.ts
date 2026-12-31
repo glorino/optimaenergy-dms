@@ -45,11 +45,17 @@ const config: Config = {
         "fade-in": { from: { opacity: "0", transform: "translateY(6px)" }, to: { opacity: "1", transform: "none" } },
         "slide-up": { from: { opacity: "0", transform: "translateY(16px)" }, to: { opacity: "1", transform: "none" } },
         shimmer: { "100%": { transform: "translateX(100%)" } },
+        // Travelling highlight used by the dashboard bar fills.
+        shine: {
+          "0%": { transform: "translateX(-130%)" },
+          "100%": { transform: "translateX(330%)" },
+        },
       },
       animation: {
         "fade-in": "fade-in .35s ease both",
         "slide-up": "slide-up .4s cubic-bezier(.16,1,.3,1) both",
         shimmer: "shimmer 1.6s infinite",
+        shine: "shine 2.2s linear infinite",
       },
     },
   },

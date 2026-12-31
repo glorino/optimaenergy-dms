@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { requireSession } from "@/lib/auth";
 import { dashboardStats } from "@/lib/documents";
 import { sql } from "@/lib/db";
@@ -7,6 +8,7 @@ import {
   PageHeader, Stat, Card, Empty, ProductBadge, formatBytes, timeAgo,
 } from "@/components/ui";
 import { FadeIn, RiseCard, Stagger, StaggerItem } from "@/components/motion";
+import BarList from "@/components/bar-list";
 import RotatingCaption from "@/components/rotating-caption";
 import YearFilter from "@/components/year-filter";
 
@@ -19,18 +21,6 @@ const TYPE_LABELS: Record<string, string> = {
   REGULATORY: "Regulatory", FINANCIAL: "Financial", HUMAN_RESOURCE: "Human Resource",
   OTHER: "Other",
 };
-
-/** Cycling chart palette — keeps every bar visually distinguishable. */
-const BAR_COLORS = [
-  "from-brand-500 to-brand",
-  "from-sky-500 to-sky-400",
-  "from-emerald-500 to-emerald-400",
-  "from-violet-500 to-violet-400",
-  "from-rose-500 to-rose-400",
-  "from-amber-500 to-amber-400",
-  "from-indigo-500 to-indigo-400",
-  "from-cyan-500 to-cyan-400",
-];
 
 export default async function DashboardPage({
   searchParams,
@@ -59,6 +49,9 @@ export default async function DashboardPage({
   const options = years.filter((y) => knownYears.has(y) || y === new Date().getFullYear());
 
   const global = isGlobalRole(user.role);
+
+  const typeTotal = stats.byType.reduce((sum, r) => sum + r.count, 0);
+  const deptTotal = stats.byDepartment.reduce((sum, r) => sum + r.count, 0);
 
   return (
     <>
@@ -124,12 +117,19 @@ export default async function DashboardPage({
       {/* ------------------------------------------------------- Charts */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <RiseCard className="card p-5 sm:p-6">
-          <div className="mb-5 flex items-center justify-between">
-            <h2 className="text-base font-bold text-black">By document type</h2>
-            <Link href="/documents" className="text-[13px] font-semibold text-brand-600 hover:underline">
-              View all →
-            </Link>
-          </div>
+          <PanelHead
+            icon="🗂"
+            iconClass="from-brand to-brand-400 shadow-brand"
+            title="By document type"
+            caption={`${typeTotal} ${typeTotal === 1 ? "record" : "records"} · ${stats.byType.length} ${
+              stats.byType.length === 1 ? "type" : "types"
+            } in play`}
+            action={
+              <Link href="/documents" className="text-[13px] font-semibold text-brand-600 hover:underline">
+                View all →
+              </Link>
+            }
+          />
           {stats.byType.length ? (
             <BarList
               rows={stats.byType.map((r) => ({ key: TYPE_LABELS[r.key] ?? r.key, count: r.count }))}
@@ -140,14 +140,21 @@ export default async function DashboardPage({
         </RiseCard>
 
         <RiseCard delay={0.08} className="card p-5 sm:p-6">
-          <div className="mb-5 flex items-center justify-between">
-            <h2 className="text-base font-bold text-black">By department</h2>
-            {isAdminRole(user.role) && (
-              <Link href="/departments" className="text-[13px] font-semibold text-brand-600 hover:underline">
-                Manage →
-              </Link>
-            )}
-          </div>
+          <PanelHead
+            icon="🏢"
+            iconClass="from-sky-500 to-cyan-400 shadow-[0_8px_24px_rgba(14,165,233,0.35)]"
+            title="By department"
+            caption={`${deptTotal} ${deptTotal === 1 ? "record" : "records"} · ${
+              stats.byDepartment.length
+            } ${stats.byDepartment.length === 1 ? "department" : "departments"} filing`}
+            action={
+              isAdminRole(user.role) ? (
+                <Link href="/departments" className="text-[13px] font-semibold text-brand-600 hover:underline">
+                  Manage →
+                </Link>
+              ) : undefined
+            }
+          />
           {stats.byDepartment.length ? (
             <BarList rows={stats.byDepartment} />
           ) : (
@@ -255,24 +262,38 @@ export default async function DashboardPage({
   );
 }
 
-function BarList({ rows }: { rows: Array<{ key: string; count: number }> }) {
-  const max = Math.max(...rows.map((r) => r.count), 1);
+/** Heading block shared by the two dashboard chart panels. */
+function PanelHead({
+  icon,
+  iconClass,
+  title,
+  caption,
+  action,
+}: {
+  icon: string;
+  iconClass: string;
+  title: string;
+  caption: string;
+  action?: ReactNode;
+}) {
   return (
-    <div className="space-y-3.5">
-      {rows.map((r, i) => (
-        <div key={r.key}>
-          <div className="mb-1.5 flex items-baseline justify-between gap-3">
-            <span className="truncate text-[13px] font-semibold text-ink-700">{r.key}</span>
-            <span className="shrink-0 text-[13px] font-bold text-black">{r.count}</span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-ink-100">
-            <div
-              className={`h-full rounded-full bg-gradient-to-r ${BAR_COLORS[i % BAR_COLORS.length]} transition-all duration-700`}
-              style={{ width: `${Math.max(6, (r.count / max) * 100)}%` }}
-            />
+    <>
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span
+            className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-lg ${iconClass}`}
+            aria-hidden
+          >
+            {icon}
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-bold leading-tight text-black">{title}</h2>
+            <p className="mt-0.5 truncate text-[12px] font-medium text-ink-400">{caption}</p>
           </div>
         </div>
-      ))}
-    </div>
+        {action ? <span className="shrink-0 pt-1">{action}</span> : null}
+      </div>
+      <div className="my-4 h-px bg-gradient-to-r from-ink-100 via-ink-100/70 to-transparent" />
+    </>
   );
 }
