@@ -48,7 +48,7 @@ export default function SessionsPanel({ sessions }: { sessions: S[] }) {
         {sessions.map((s) => (
           <li key={s.id} className="rounded-lg border border-ink-100 p-3">
             <div className="flex items-start justify-between gap-2">
-              <p className="min-w-0 truncate text-[13px] font-semibold text-black">{s.device}</p>
+              <p className="min-w-0 break-words text-[13px] font-semibold text-black">{s.device}</p>
               <span className="shrink-0 text-[11px] font-bold text-brand">live</span>
             </div>
             <p className="mt-1 text-[11px] text-ink-400">

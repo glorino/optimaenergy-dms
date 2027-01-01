@@ -5,11 +5,13 @@ import { useEffect, useState, Suspense } from "react";
 import type { SessionUser } from "@/lib/auth";
 import { ROLE_LABELS } from "@/lib/brand";
 import BellMenu from "@/components/bell";
+import UserAvatar from "@/components/user-avatar";
 
 function TopbarInner({ user, unread }: { user: SessionUser; unread: number }) {
   const router = useRouter();
   const params = useSearchParams();
-  const [q, setQ] = useState("");
+  // Start from the URL's query so a deep link (?q=…) is not wiped on mount.
+  const [q, setQ] = useState(() => params.get("q") ?? "");
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -62,9 +64,7 @@ function TopbarInner({ user, unread }: { user: SessionUser; unread: number }) {
               {ROLE_LABELS[user.role]}
             </span>
           </span>
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black text-[13px] font-extrabold text-brand">
-            {user.name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase()}
-          </span>
+          <UserAvatar userId={user.id} name={user.name} size={36} known={user.hasAvatar} />
         </div>
       </div>
     </header>

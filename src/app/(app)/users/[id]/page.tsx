@@ -5,8 +5,9 @@ import { requireCapability, AuthError } from "@/lib/rbac";
 import { sql } from "@/lib/db";
 import { ROLE_LABELS, isAdminRole, type Role } from "@/lib/brand";
 import {
-  PageHeader, Card, Badge, Avatar, formatDateTime, Alert,
+  PageHeader, Card, Badge, formatDateTime, Alert,
 } from "@/components/ui";
+import UserAvatar from "@/components/user-avatar";
 import UserActions from "./user-actions";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export default async function UserDetailPage({
     SELECT u.id, u.email, u.name, u.role, u.is_active, u.job_title, u.phone,
            u.last_login_at, u.last_login_ip, u.created_at, u.must_change_password,
            u.failed_attempts, u.locked_until, u.password_changed_at,
+           u.avatar IS NOT NULL AS has_avatar,
            d.name AS department_name, d.id AS department_id,
            c.name AS creator_name
     FROM users u
@@ -116,7 +118,7 @@ export default async function UserDetailPage({
         <div className="space-y-6">
           <Card>
             <div className="flex items-start gap-5">
-              <Avatar name={String(u.name)} size={64} />
+              <UserAvatar userId={String(u.id)} name={String(u.name)} size={64} known={Boolean(u.has_avatar)} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-extrabold text-black">{String(u.name)}</h2>

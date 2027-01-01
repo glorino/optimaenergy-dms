@@ -6,6 +6,7 @@ import { requireUser, requireCapability, assertDepartmentAccess, AuthError } fro
 import { sql } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { notifications } from "@/lib/mail";
+import { createNotification } from "@/lib/notifications";
 import { clientIp, clientAgent, rateLimit, tooMany } from "@/lib/security";
 import {
   assertValidFile, storeFile, buildObjectKey, sha256, extensionFor,
@@ -27,6 +28,7 @@ const metaSchema = z.object({
   status: z.enum(["ACTIVE", "PENDING_REVIEW", "ARCHIVED"]).optional(),
   confidentiality: z.enum(["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED"]).optional(),
   accessLevel: z.enum(["VIEW_ONLY", "VIEW_DOWNLOAD"]).optional(),
+  folderId: z.string().uuid().optional().or(z.literal("")),
   tags: z.array(z.string().trim().min(1).max(40)).max(15).optional(),
 });
 
@@ -65,7 +67,7 @@ export async function POST(req: Request) {
     const rawMeta: Record<string, unknown> = {};
     for (const key of ["title", "description", "documentType", "product", "departmentId",
                        "filingYear", "filingDate", "counterparty", "status",
-                       "confidentiality", "accessLevel"]) {
+                       "confidentiality", "accessLevel", "folderId"]) {
       const v = form.get(key);
       if (v !== null && v !== "") rawMeta[key] = v;
     }
@@ -98,6 +100,22 @@ export async function POST(req: Request) {
     }
     const dept = deptRows[0];
 
+    // --- Folder (optional — must live in the same department) ---------------
+    let folderId: string | null = null;
+    if (meta.folderId) {
+      const folderRows = await sql`
+        SELECT id FROM folders
+        WHERE id = ${meta.folderId} AND department_id = ${meta.departmentId}
+      `;
+      if (!folderRows.length) {
+        return NextResponse.json(
+          { error: "That folder does not belong to the selected department." },
+          { status: 400 },
+        );
+      }
+      folderId = meta.folderId;
+    }
+
     // --- File ---------------------------------------------------------------
     const file = form.get("file");
     if (!(file instanceof File)) {
@@ -124,6 +142,7 @@ export async function POST(req: Request) {
       INSERT INTO documents
         (reference, title, description, document_type, product, department_id,
          filing_year, filing_date, counterparty, status, confidentiality, access_level, tags,
+         folder_id,
          file_key, file_url, storage_driver, file_name, mime_type, size_bytes,
          sha256, uploaded_by)
       VALUES
@@ -135,6 +154,7 @@ export async function POST(req: Request) {
          ${meta.confidentiality ?? "INTERNAL"},
          ${meta.accessLevel ?? "VIEW_DOWNLOAD"},
          ${meta.tags ?? []}::text[],
+         ${folderId},
          ${objectKey}, ${null}, ${driver},
          ${file.name.slice(0, 240)}, ${file.type || "application/octet-stream"},
          ${file.size}, ${digest}, ${actor.id})
@@ -177,6 +197,14 @@ export async function POST(req: Request) {
     );
 
     // --- Notify the department (best-effort) --------------------------------
+    // In-app bell first — it works even when SMTP is unavailable, so the
+    // paperless workflow never depends on email delivery.
+    await createNotification(actor, {
+      title: "New record filed",
+      body: `${actor.name} filed “${meta.title}” (${reference}) in ${dept.name}.`,
+      departmentIds: [meta.departmentId],
+    }).catch(() => undefined);
+
     const recipients = await sql`
       SELECT email FROM users
       WHERE department_id = ${meta.departmentId}

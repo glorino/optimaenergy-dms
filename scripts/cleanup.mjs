@@ -63,6 +63,9 @@ const docs = await client.query(
     WHERE title LIKE 'Round Trip Waybill %'
        OR title LIKE 'View Only Lease %'
        OR title LIKE 'Pagination Probe %'
+       OR title LIKE 'Folder Filing %'
+       OR title LIKE 'Version Probe %'
+       OR title LIKE 'Manual Version Demo %'
        OR department_id IN (
       SELECT id FROM departments
       WHERE name LIKE 'Test Dept %'
@@ -73,14 +76,44 @@ const docs = await client.query(
 );
 for (const d of docs.rows) console.log(`  ✓ removed test document ${d.reference}`);
 
-// 2a2. Notifications created by the smoke run.
+// 2a. Folders created by the smoke run (their documents are gone already).
+const folders = await client.query(
+  `DELETE FROM folders
+    WHERE name LIKE 'Smoke Folder%'
+       OR name LIKE 'Smoke Sub%'
+       OR name LIKE 'Staff Folder %'
+       OR name LIKE 'Cross Dept %'
+       OR name = 'Remembered Folder'
+    RETURNING name`,
+);
+for (const f of folders.rows) console.log(`  ✓ removed test folder ${f.name}`);
+
+// 2a2. Notifications created by the smoke run — including the automatic
+//      in-app alerts, which reference the smoke document titles in the body.
 const notes = await client.query(
   `DELETE FROM notifications
     WHERE title LIKE 'Smoke Notice %'
        OR title LIKE 'Smoke Broadcast %'
+       OR body LIKE '%Version Probe %'
+       OR body LIKE '%Folder Filing %'
+       OR body LIKE '%Manual Version Demo %'
     RETURNING title`,
 );
 for (const n of notes.rows) console.log(`  ✓ removed notification ${n.title}`);
+
+// 2a3. The profile photo uploaded by the smoke run (only if it is still the
+//      1×1 test PNG — a photo the real account owner chose is left alone).
+const TEST_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+const avatar = await client.query(
+  `UPDATE users SET avatar = NULL, avatar_type = NULL
+    WHERE email = 'admin@optimaenergyresources.com' AND avatar = $1
+    RETURNING email`,
+  [TEST_PNG],
+);
+if (avatar.rowCount) console.log("  ✓ removed smoke profile photo");
 
 // 2b. Test departments (never referenced by a document — RESTRICT would fail).
 const depts = await client.query(
@@ -105,6 +138,10 @@ const orphans = await client.query(
   `DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users) RETURNING 1`,
 );
 console.log(`  ✓ removed ${orphans.rowCount} orphaned session(s)`);
+
+// 5. Rate-limit counters, so the next run starts from a clean slate.
+const limits = await client.query("DELETE FROM rate_limits RETURNING bucket");
+console.log(`  ✓ cleared ${limits.rowCount} rate-limit bucket(s)`);
 
 const counts = await client.query(
   `SELECT (SELECT count(*) FROM departments) AS departments,

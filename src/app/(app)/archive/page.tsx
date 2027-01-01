@@ -60,7 +60,7 @@ export default async function ArchivePage() {
 
       {rows.length ? (
         <FadeIn>
-          <Card padded={false} className="overflow-hidden">
+          <Card padded={false} className="overflow-x-auto">
             <table className="hidden w-full text-left md:table">
               <thead>
                 <tr className="border-b border-ink-100 bg-gradient-to-r from-violet-50/90 via-violet-50/50 to-transparent">

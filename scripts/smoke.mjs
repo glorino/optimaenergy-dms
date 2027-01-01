@@ -53,11 +53,24 @@ async function login(email, password) {
 // Unique suffix so re-runs against the same database never collide.
 const RUN = Date.now().toString(36).toUpperCase();
 
+// ------------------------- 1a. start from a clean rate-limit slate
+// A previous run may have tripped the login limiter from this same IP.
+try {
+  const { spawnSync } = await import("node:child_process");
+  spawnSync(process.execPath, ["scripts/reset-ratelimits.mjs"], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+} catch {
+  /* non-fatal */
+}
+
 // ------------------------------------ 1b. make the suite idempotent
 // Create a disposable Operations staff account and drive the admin
 // password-reset flow on it, so the seeded demo logins are never touched.
 let STAFF_EMAIL = `smoke.staff.${RUN.toLowerCase()}@optimaenergyresources.com`;
-let STAFF_PW = `Smoke#${RUN}!x`;
+// Fixed digits/symbols so the generated password satisfies the password
+// policy no matter what the timestamp suffix happens to contain.
+let STAFF_PW = `Smoke#Run2026!${RUN}`;
 {
   const a = await login("admin@optimaenergyresources.com", "Optima#Admin2026");
   check("super admin can sign in", a.status === 200 && a.json?.ok === true, JSON.stringify(a.json));
@@ -674,6 +687,350 @@ check("staff can sign in", staffLogin.status === 200 && staffLogin.json?.ok === 
 
   // Soft-delete the probes; cleanup.mjs removes their Recycle Bin rows.
   for (const id of probes) await req(`/api/documents/${id}`, { method: "DELETE" });
+}
+
+// ============================== Folders =======================
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+{
+  await login("admin@optimaenergyresources.com", "Optima#Admin2026");
+
+  const newPage = await req("/documents/new", { raw: true });
+  const allIds = [...newPage.text.matchAll(/value="([0-9a-f-]{36})"/g)].map((m) => m[1]);
+  const opsId = (newPage.text.match(/value="([0-9a-f-]{36})">Operations</) ?? [])[1] ?? null;
+  const otherId = allIds.find((id) => id && id !== opsId) ?? null;
+
+  // (a) create a root folder and a sub-folder
+  const root = await req("/api/folders", {
+    method: "POST",
+    body: { departmentId: opsId, name: `Smoke Folder ${RUN}` },
+  });
+  check("folder can be created", root.status === 201 && root.json?.ok,
+    `${root.status}: ${JSON.stringify(root.json)}`);
+  const rootId = root.json?.folder?.id ?? null;
+
+  const sub = await req("/api/folders", {
+    method: "POST",
+    body: { departmentId: opsId, parentId: rootId, name: "Smoke Sub folder" },
+  });
+  check("sub-folder can be created", sub.status === 201 && sub.json?.ok,
+    `${sub.status}: ${JSON.stringify(sub.json)}`);
+  const subId = sub.json?.folder?.id ?? null;
+
+  const dup = await req("/api/folders", {
+    method: "POST",
+    body: { departmentId: opsId, parentId: rootId, name: "Smoke Sub folder" },
+  });
+  check("duplicate folder name rejected with 409", dup.status === 409, `got ${dup.status}`);
+
+  const bad = await req("/api/folders", {
+    method: "POST",
+    body: { departmentId: opsId, name: "Bad/Name" },
+  });
+  check("folder name with a path separator rejected", bad.status === 400, `got ${bad.status}`);
+
+  // (b) the tree endpoint powers the sidebar panel
+  const trees = await req("/api/folders");
+  check("folder trees endpoint returns departments",
+    Array.isArray(trees.json?.trees) && trees.json.trees.length > 0,
+    `trees=${trees.json?.trees?.length}`);
+
+  const opts = await req(`/api/folders?departmentId=${opsId}`);
+  check("folder picker options are indented paths",
+    Array.isArray(opts.json?.options) && opts.json.options.some((o) => o.path.includes(" / ")),
+    JSON.stringify(opts.json?.options?.slice(0, 3)));
+
+  // (c) file a document into the sub-folder
+  const title = `Folder Filing ${RUN}`;
+  let docId = null;
+  if (opsId && subId) {
+    const form = new FormData();
+    form.set("title", title);
+    form.set("documentType", "WAYBILL");
+    form.set("product", "AGO");
+    form.set("departmentId", opsId);
+    form.set("filingYear", "2026");
+    form.set("filingDate", "2026-07-03");
+    form.set("folderId", subId);
+    form.set("file", new Blob(["folder filing probe"], { type: "text/plain" }), `folder-${RUN}.txt`);
+    const up = await fetch(`${BASE}/api/documents`, {
+      method: "POST",
+      headers: { Cookie: cookieHeader() },
+      body: form,
+    });
+    const j = await up.json().catch(() => null);
+    check("upload into a folder succeeds", up.status === 200 && j?.ok,
+      `${up.status}: ${JSON.stringify(j)}`);
+    docId = j?.document?.id ?? null;
+  } else {
+    check("upload into a folder succeeds", false, "folder or department missing");
+  }
+
+  if (docId) {
+    // (d) browsing the parent folder includes the sub-folder's documents
+    const parent = await req(`/documents?folder=${rootId}`, { raw: true });
+    check("browsing a folder includes documents filed in its sub-folders",
+      parent.status === 200 && parent.text.includes(title), `status=${parent.status}`);
+
+    const child = await req(`/documents?folder=${subId}`, { raw: true });
+    check("browsing the sub-folder shows its document",
+      child.status === 200 && child.text.includes(title), `status=${child.status}`);
+
+    // (e) the folder name is searchable, and shown on the record
+    const search = await req(`/documents?q=${encodeURIComponent(`Smoke Folder ${RUN}`)}`, { raw: true });
+    check("search matches folder names", search.text.includes(title), "matched");
+
+    const detail = await req(`/documents/${docId}`, { raw: true });
+    check("record detail shows its folder path", detail.text.includes(`Smoke Folder ${RUN}`),
+      "breadcrumb missing");
+
+    // (f) rename, then move the record back out to Unfiled by deleting the folder
+    const ren = await req(`/api/folders/${rootId}`, {
+      method: "PATCH",
+      body: { name: `Smoke Folder Renamed ${RUN}` },
+    });
+    check("folder can be renamed", ren.status === 200 && ren.json?.ok,
+      `${ren.status}: ${JSON.stringify(ren.json)}`);
+
+    const afterRename = await req(`/documents?folder=${rootId}`, { raw: true });
+    check("renamed folder still lists its documents", afterRename.text.includes(title),
+      "listing lost after rename");
+
+    // (g) record the signature workflow while we are here
+    const sign = await req(`/api/documents/${docId}/sign`, {
+      method: "POST",
+      body: { image: PNG, source: "DRAWN", note: "smoke signature" },
+    });
+    check("document can be signed", sign.status === 201 && sign.json?.ok,
+      `${sign.status}: ${JSON.stringify(sign.json)}`);
+
+    const signed = await req(`/documents/${docId}`, { raw: true });
+    check("signed record shows the signature block",
+      signed.text.includes("Signatures") && signed.text.includes("smoke signature"),
+      "rendered");
+
+    const anon = await (async () => {
+      const saved = [...jar.entries()];
+      jar.clear();
+      const r = await req(`/api/documents/${docId}/sign`, {
+        method: "POST",
+        body: { image: PNG, source: "DRAWN" },
+      });
+      for (const [k, v] of saved) jar.set(k, v);
+      return r;
+    })();
+    check("anonymous signing is refused", anon.status === 401, `got ${anon.status}`);
+
+    const auditPage = await req("/audit", { raw: true });
+    check("signing appears in the audit log",
+      auditPage.text.includes("Document signed"), "present");
+
+    // (h) delete the folder → its documents fall back to Unfiled, never lost
+    const del = await req(`/api/folders/${rootId}`, { method: "DELETE" });
+    check("deleting a folder reports the documents it re-filed",
+      del.status === 200 && del.json?.ok && (del.json.moved ?? 0) >= 1,
+      `${del.status}: ${JSON.stringify(del.json)}`);
+
+    const unfiled = await req("/documents?unfiled=1", { raw: true });
+    check("documents from a deleted folder land in Unfiled",
+      unfiled.status === 200 && unfiled.text.includes(title), `status=${unfiled.status}`);
+  } else {
+    for (const n of [
+      "browsing a folder includes documents filed in its sub-folders",
+      "browsing the sub-folder shows its document",
+      "search matches folder names",
+      "record detail shows its folder path",
+      "folder can be renamed",
+      "renamed folder still lists its documents",
+      "document can be signed",
+      "signed record shows the signature block",
+      "anonymous signing is refused",
+      "signing appears in the audit log",
+      "deleting a folder reports the documents it re-filed",
+      "documents from a deleted folder land in Unfiled",
+    ]) check(n, false, "no document");
+  }
+
+  // (i) staff may create folders — but only in their own department
+  await login(STAFF_EMAIL, "Smoke#Changed2026!");
+  const own = await req("/api/folders", {
+    method: "POST",
+    body: { departmentId: opsId, name: `Staff Folder ${RUN}` },
+  });
+  check("staff can create a folder in their own department",
+    own.status === 201 && own.json?.ok, `${own.status}: ${JSON.stringify(own.json)}`);
+
+  if (otherId) {
+    const cross = await req("/api/folders", {
+      method: "POST",
+      body: { departmentId: otherId, name: `Cross Dept ${RUN}` },
+    });
+    check("staff cannot create folders in another department",
+      cross.status === 403, `got ${cross.status}`);
+  } else {
+    check("staff cannot create folders in another department", false, "no other department id");
+  }
+
+  const panel = await req("/documents", { raw: true });
+  check("documents page renders the folder panel", panel.text.includes("Folders"),
+    "rendered");
+  check("documents list is horizontally scrollable on small screens",
+    panel.text.includes("overflow-x-auto"), "present");
+  check("narrow screens drop low-priority columns",
+    panel.text.includes("hidden lg:table-cell"), "present");
+  check("mobile card list is present for phone screens",
+    panel.text.includes("md:hidden"), "present");
+
+  // (j) the saved signature is reusable
+  const mine = await req("/api/signatures/me");
+  check("signed-in user's saved signature is returned",
+    mine.status === 200 && (mine.json?.signature === null || typeof mine.json?.signature?.image === "string"),
+    `${mine.status}`);
+}
+
+// ====================== Versions & profile photos =============
+{
+  await login("admin@optimaenergyresources.com", "Optima#Admin2026");
+
+  // (a) file a fresh record, then supersede it with v2
+  const newPage = await req("/documents/new", { raw: true });
+  const opsId = (newPage.text.match(/value="([0-9a-f-]{36})">Operations</) ?? [])[1] ?? null;
+  const title = `Version Probe ${RUN}`;
+  let docId = null;
+
+  if (opsId) {
+    const form = new FormData();
+    form.set("title", title);
+    form.set("documentType", "WAYBILL");
+    form.set("product", "AGO");
+    form.set("departmentId", opsId);
+    form.set("filingYear", "2026");
+    form.set("filingDate", "2026-07-04");
+    form.set("file", new Blob(["version one"], { type: "text/plain" }), `v1-${RUN}.txt`);
+    const up = await fetch(`${BASE}/api/documents`, {
+      method: "POST",
+      headers: { Cookie: cookieHeader() },
+      body: form,
+    });
+    const j = await up.json().catch(() => null);
+    docId = j?.document?.id ?? null;
+    check("record filed for versioning", up.status === 200 && j?.ok, `${up.status}: ${JSON.stringify(j)}`);
+  } else {
+    check("record filed for versioning", false, "no department id");
+  }
+
+  if (docId) {
+    const vform = new FormData();
+    vform.set("file", new Blob(["version two"], { type: "text/plain" }), `v2-${RUN}.txt`);
+    vform.set("note", "smoke v2 note");
+    const v2 = await fetch(`${BASE}/api/documents/${docId}/versions`, {
+      method: "POST",
+      headers: { Cookie: cookieHeader() },
+      body: vform,
+    });
+    const v2j = await v2.json().catch(() => null);
+    check("a new version can be filed",
+      v2.status === 200 && v2j?.ok && v2j?.version === 2,
+      `${v2.status}: ${JSON.stringify(v2j)}`);
+
+    const detail = await req(`/documents/${docId}`, { raw: true });
+    check("record shows the current version v2", detail.text.includes(">v2<"), "v2 badge missing");
+    check("version history keeps the superseded file with its note",
+      detail.text.includes("Change note: smoke v2 note"), "history entry missing");
+
+    const oldFile = await req(`/api/documents/${docId}/versions/1/download`, { raw: true });
+    check("the superseded version still downloads",
+      oldFile.status === 200 && oldFile.text.includes("version one"),
+      `status=${oldFile.status}`);
+
+    const current = await req(`/api/documents/${docId}/versions/2/download`, { raw: true });
+    check("requesting the current version hands off to the live file",
+      current.status === 302 || current.status === 200, `status=${current.status}`);
+
+    const bogus = await req(`/api/documents/${docId}/versions/99/download`);
+    check("an unknown version is refused", bogus.status === 404, `got ${bogus.status}`);
+
+    // In-app department alerts (the paperless workflow's bell).
+    const notif = await req("/api/notifications?limit=50");
+    const titles = (notif.json?.items ?? []).map((n) => n.title);
+    check("the department is notified in-app when a record is filed",
+      titles.includes("New record filed"), JSON.stringify(titles.slice(0, 6)));
+    check("the department is notified in-app when a version is filed",
+      titles.includes("Record updated"), JSON.stringify(titles.slice(0, 6)));
+
+    const auditPage = await req("/audit", { raw: true });
+    check("versioning appears in the audit log",
+      auditPage.text.includes("New version filed"), "label missing");
+
+    // Anonymous version upload must be refused.
+    const anon = await (async () => {
+      const saved = [...jar.entries()];
+      jar.clear();
+      const r = await fetch(`${BASE}/api/documents/${docId}/versions`, {
+        method: "POST",
+        body: (() => { const f = new FormData(); f.set("file", new Blob(["x"], { type: "text/plain" }), "x.txt"); return f; })(),
+      });
+      for (const [k, v] of saved) jar.set(k, v);
+      return r;
+    })();
+    check("anonymous version upload is refused", anon.status === 401, `got ${anon.status}`);
+  } else {
+    for (const n of [
+      "a new version can be filed",
+      "record shows the current version v2",
+      "version history keeps the superseded file with its note",
+      "the superseded version still downloads",
+      "requesting the current version hands off to the live file",
+      "an unknown version is refused",
+      "the department is notified in-app when a record is filed",
+      "the department is notified in-app when a version is filed",
+      "versioning appears in the audit log",
+      "anonymous version upload is refused",
+    ]) check(n, false, "no document");
+  }
+
+  // (b) profile photo lifecycle
+  const controls = await req("/settings", { raw: true });
+  check("settings offers profile photo controls",
+    controls.text.includes("Change photo"), "controls missing");
+
+  const put = await req("/api/users/me/avatar", { method: "PUT", body: { image: PNG } });
+  check("a profile photo can be saved",
+    put.status === 200 && put.json?.ok, `${put.status}: ${JSON.stringify(put.json)}`);
+
+  // After the save the session reports has_avatar, so settings renders the img.
+  const settings = await req("/settings", { raw: true });
+  const myId = (settings.text.match(/\/api\/users\/([0-9a-f-]{36})\/avatar/) ?? [])[1] ?? null;
+  check("the saved photo shows on settings", !!myId, "no avatar img");
+
+  if (myId) {
+    const img = await req(`/api/users/${myId}/avatar`, { raw: true });
+    check("the profile photo is served",
+      img.status === 200 && (img.headers.get("content-type") ?? "").startsWith("image/"),
+      `status=${img.status} type=${img.headers.get("content-type")}`);
+  } else {
+    check("the profile photo is served", false, "no user id");
+  }
+
+  const bad = await req("/api/users/me/avatar", {
+    method: "PUT",
+    body: { image: "data:text/plain;base64,aGk=" },
+  });
+  check("a non-image upload is rejected", bad.status === 400, `got ${bad.status}`);
+
+  const audit2 = await req("/audit", { raw: true });
+  check("photo changes appear in the audit log",
+    audit2.text.includes("Profile photo updated"), "label missing");
+
+  const del = await req("/api/users/me/avatar", { method: "DELETE" });
+  check("the profile photo can be removed",
+    del.status === 200 && del.json?.ok, `${del.status}: ${JSON.stringify(del.json)}`);
+
+  if (myId) {
+    const gone = await req(`/api/users/${myId}/avatar`);
+    check("a removed photo falls back to initials (404)", gone.status === 404, `got ${gone.status}`);
+  } else {
+    check("a removed photo falls back to initials (404)", false, "no user id");
+  }
 }
 
 // -------------------------------------------------- logout invalidates session

@@ -13,6 +13,7 @@ export type AuditAction =
   | "user.deactivated"
   | "user.reactivated"
   | "user.password_reset"
+  | "user.avatar_updated"
   | "department.created"
   | "department.updated"
   | "department.deactivated"
@@ -25,6 +26,11 @@ export type AuditAction =
   | "document.restored_from_archive"
   | "document.archived"
   | "document.version_added"
+  | "document.signed"
+  | "folder.created"
+  | "folder.updated"
+  | "folder.deleted"
+  | "signature.saved"
   | "notification.sent"
   | "settings.updated";
 

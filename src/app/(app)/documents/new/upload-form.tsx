@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, Alert } from "@/components/ui";
 import { useToast } from "@/components/toast";
@@ -12,6 +12,9 @@ interface Opt {
 }
 
 const MAX_MB = 25;
+
+/** Where I filed last time — restored so repeat filing is one click. */
+const LAST_KEY = "optima.filing.defaults";
 
 export default function UploadForm({
   departments,
@@ -44,6 +47,7 @@ export default function UploadForm({
     status: "ACTIVE",
     confidentiality: "INTERNAL",
     accessLevel: "VIEW_DOWNLOAD",
+    folderId: "",
     tags: "",
   });
   const [file, setFile] = useState<File | null>(null);
@@ -51,8 +55,99 @@ export default function UploadForm({
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
 
+  // Folder picker — options follow the selected department.
+  const [folders, setFolders] = useState<Array<{ id: string; path: string }>>([]);
+  const [newFolder, setNewFolder] = useState("");
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [pickingNew, setPickingNew] = useState(false);
+  const [lastFolder, setLastFolder] = useState("");
+
+  // Restore the previous filing destination after hydration (localStorage is
+  // unavailable during SSR, so this cannot live in the initial state).
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LAST_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { departmentId?: string; folderId?: string };
+      if (saved.departmentId && departments.some((d) => d.id === saved.departmentId)) {
+        setForm((f) => ({ ...f, departmentId: saved.departmentId! }));
+      }
+      if (saved.folderId) setLastFolder(saved.folderId);
+    } catch {
+      /* ignore corrupt storage */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!form.departmentId) {
+      setFolders([]);
+      return;
+    }
+    fetch(`/api/folders?departmentId=${encodeURIComponent(form.departmentId)}`)
+      .then((r) => (r.ok ? r.json() : { options: [] }))
+      .then((d) => {
+        if (cancelled) return;
+        const opts = (d.options ?? []) as Array<{ id: string; path: string }>;
+        setFolders(opts);
+        // Preselect last time's folder when it still exists; otherwise drop a
+        // selection that no longer exists after a department switch.
+        setForm((f) => {
+          if (f.departmentId !== form.departmentId) return f;
+          if (!f.folderId && lastFolder && opts.some((o) => o.id === lastFolder)) {
+            return { ...f, folderId: lastFolder };
+          }
+          return f.folderId && !opts.some((o) => o.id === f.folderId)
+            ? { ...f, folderId: "" }
+            : f;
+        });
+      })
+      .catch(() => { if (!cancelled) setFolders([]); });
+    return () => { cancelled = true; };
+  }, [form.departmentId, lastFolder]);
+
+  async function createFolderFromForm() {
+    const name = newFolder.trim();
+    if (!name || !form.departmentId) return;
+    setCreatingFolder(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ departmentId: form.departmentId, name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Unable to create the folder.");
+      setFolders((list) => [...list, { id: data.folder.id, path: name }].sort((a, b) => a.path.localeCompare(b.path)));
+      set("folderId", data.folder.id);
+      setNewFolder("");
+      setPickingNew(false);
+      push("success", `Folder "${name}" created`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create the folder.");
+    } finally {
+      setCreatingFolder(false);
+    }
+  }
+
   function set<K extends keyof typeof form>(k: K, v: string) {
     setForm((f) => ({ ...f, [k]: v }));
+    // Remember where this record is being filed so the next upload starts here.
+    if (k === "departmentId" || k === "folderId") {
+      try {
+        localStorage.setItem(
+          LAST_KEY,
+          JSON.stringify({
+            departmentId: k === "departmentId" ? v : form.departmentId,
+            folderId: k === "folderId" ? v : "",
+          }),
+        );
+      } catch {
+        /* storage unavailable — non-fatal */
+      }
+    }
   }
 
   function onFileChange(f: File | null) {
@@ -285,6 +380,73 @@ export default function UploadForm({
             value={form.filingDate}
             onChange={(e) => set("filingDate", e.target.value)}
           />
+        </Field>
+      </div>
+
+      {/* --------------------------------------------------- Folder */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label="Folder"
+          htmlFor="f-folder"
+          hint="Where this record will be filed — create folders from the Documents page too"
+        >
+          <select
+            id="f-folder"
+            className="input cursor-pointer"
+            value={pickingNew ? "__new" : form.folderId}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "__new") {
+                setPickingNew(true);
+                return;
+              }
+              setPickingNew(false);
+              set("folderId", v);
+            }}
+          >
+            <option value="">Unfiled (no folder)</option>
+            {folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.path}
+              </option>
+            ))}
+            <option value="__new">＋ New folder…</option>
+          </select>
+        </Field>
+
+        <Field label="Create a folder" htmlFor="f-newfolder" hint="&nbsp;">
+          {pickingNew ? (
+            <div className="flex items-center gap-2">
+              <input
+                id="f-newfolder"
+                className="input min-w-0 flex-1"
+                placeholder="e.g. Waybills / 2026"
+                value={newFolder}
+                maxLength={80}
+                onChange={(e) => setNewFolder(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void createFolderFromForm();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn-dark btn-sm shrink-0"
+                disabled={creatingFolder || !newFolder.trim()}
+                onClick={() => void createFolderFromForm()}
+              >
+                {creatingFolder ? "…" : "Create"}
+              </button>
+            </div>
+          ) : (
+            <p className="pt-2 text-[12.5px] text-ink-400">
+              {form.folderId
+                ? `Filed into “${folders.find((f) => f.id === form.folderId)?.path ?? "folder"}”`
+                : "Leave unfiled, or pick an existing folder."}
+            </p>
+          )}
         </Field>
       </div>
 

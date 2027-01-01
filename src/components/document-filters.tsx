@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface Option {
   value: string;
@@ -32,6 +32,23 @@ export default function DocumentFilters({
 
   const get = (k: string) => params.get(k) ?? "";
 
+  // Free-text search — mirrored into ?q= after a short pause so every
+  // keystroke does not hit the server (phones get a search box too).
+  const [q, setQ] = useState(get("q"));
+
+  useEffect(() => {
+    setQ(get("q"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  useEffect(() => {
+    const current = get("q");
+    if (q === current) return;
+    const t = setTimeout(() => set("q", q.trim()), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+
   function set(key: string, value: string) {
     const next = new URLSearchParams(params.toString());
     if (value) next.set(key, value);
@@ -49,6 +66,16 @@ export default function DocumentFilters({
 
   return (
     <div className="card p-3">
+      <div className="mb-2.5">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search title, reference, counterparty or tag…"
+          aria-label="Search documents"
+          className="input w-full py-2.5 text-[13.5px]"
+        />
+      </div>
       <div className="flex flex-wrap items-center gap-2.5">
         {/* Department (only meaningful for global roles) */}
         {departments.length > 1 && (

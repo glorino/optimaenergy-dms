@@ -21,6 +21,10 @@ const ACTION_TONE: Record<string, string> = {
   "user.deactivated": "danger",
   "document.deleted": "danger",
   "document.uploaded": "brand",
+  "document.signed": "success",
+  "document.version_added": "info",
+  "user.avatar_updated": "neutral",
+  "folder.created": "info",
   "department.created": "info",
 };
 
@@ -35,6 +39,7 @@ const ACTION_LABELS: Record<string, string> = {
   "user.deactivated": "User deactivated",
   "user.reactivated": "User reactivated",
   "user.password_reset": "Password reset",
+  "user.avatar_updated": "Profile photo updated",
   "department.created": "Department created",
   "department.updated": "Department updated",
   "department.deactivated": "Department deactivated",
@@ -44,6 +49,12 @@ const ACTION_LABELS: Record<string, string> = {
   "document.downloaded": "Document downloaded",
   "document.deleted": "Document deleted",
   "document.archived": "Document archived",
+  "document.signed": "Document signed",
+  "document.version_added": "New version filed",
+  "folder.created": "Folder created",
+  "folder.updated": "Folder renamed/moved",
+  "folder.deleted": "Folder deleted",
+  "signature.saved": "Signature saved",
   "settings.updated": "Settings updated",
 };
 
@@ -134,7 +145,7 @@ export default async function AuditPage({
 
       <div className="mt-5">
         {result.rows.length ? (
-          <Card padded={false} className="overflow-hidden">
+          <Card padded={false} className="overflow-x-auto">
             <table className="hidden w-full text-left lg:table">
               <thead>
                 <tr className="border-b border-ink-100 bg-ink-50/70">

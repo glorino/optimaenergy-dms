@@ -65,7 +65,7 @@ export default async function RecycleBinPage() {
 
       {rows.length ? (
         <FadeIn>
-          <Card padded={false} className="overflow-hidden">
+          <Card padded={false} className="overflow-x-auto">
             <table className="hidden w-full text-left md:table">
               <thead>
                 <tr className="border-b border-ink-100 bg-gradient-to-r from-rose-50/90 via-rose-50/50 to-transparent">

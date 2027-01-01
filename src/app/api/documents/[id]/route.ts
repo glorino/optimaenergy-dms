@@ -17,6 +17,7 @@ const updateSchema = z.object({
   confidentiality: z.enum(["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED"]).optional(),
   counterparty: z.string().trim().max(160).optional().or(z.literal("")),
   filingYear: z.coerce.number().int().min(2000).max(2100).optional(),
+  folderId: z.string().uuid().nullish(),
   tags: z.array(z.string().trim().min(1).max(40)).max(15).optional(),
 });
 
@@ -58,6 +59,23 @@ export async function PATCH(
     if (d.counterparty !== undefined) push("counterparty", d.counterparty || null);
     if (d.filingYear !== undefined) push("filing_year", d.filingYear);
     if (d.tags !== undefined) push("tags", d.tags, "::text[]");
+
+    // Moving between folders — the folder must be in the same department.
+    if (d.folderId !== undefined) {
+      if (d.folderId) {
+        const folderRows = await sql`
+          SELECT id FROM folders
+          WHERE id = ${d.folderId} AND department_id = ${doc.department_id}
+        `;
+        if (!folderRows.length) {
+          return NextResponse.json(
+            { error: "That folder does not belong to this document's department." },
+            { status: 400 },
+          );
+        }
+      }
+      push("folder_id", d.folderId ?? null);
+    }
 
     if (d.status === "ARCHIVED") push("archived_at", new Date().toISOString());
 

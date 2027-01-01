@@ -19,6 +19,8 @@ export interface SessionUser {
   departmentId: string | null;
   departmentName: string | null;
   mustChangePassword: boolean;
+  /** Whether a profile photo exists — lets the UI skip the avatar request. */
+  hasAvatar?: boolean;
 }
 
 interface TokenPayload {
@@ -133,7 +135,8 @@ export async function getSession(): Promise<SessionUser | null> {
   const rows = await sql`
     SELECT s.id AS session_id, s.expires_at, s.last_seen_at,
            u.id, u.email, u.name, u.role, u.department_id, u.is_active,
-           u.must_change_password, d.name AS department_name
+           u.must_change_password, u.avatar IS NOT NULL AS has_avatar,
+           d.name AS department_name
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     LEFT JOIN departments d ON d.id = u.department_id
@@ -166,6 +169,7 @@ export async function getSession(): Promise<SessionUser | null> {
     departmentId: r.department_id as string | null,
     departmentName: (r.department_name as string | null) ?? null,
     mustChangePassword: Boolean(r.must_change_password),
+    hasAvatar: Boolean(r.has_avatar),
   };
 }
 

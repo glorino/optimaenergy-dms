@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/auth";
 import { listDocuments, availableYears } from "@/lib/documents";
+import { folderTrees, folderChain } from "@/lib/folders";
 import { sql } from "@/lib/db";
 import { DOCUMENT_TYPES, DOCUMENT_STATUSES, PRODUCTS, isAdminRole, productLabel } from "@/lib/brand";
 import { canDownloadDocument } from "@/lib/rbac";
@@ -10,6 +11,7 @@ import RotatingCaption from "@/components/rotating-caption";
 import Pagination from "@/components/pagination";
 import YearFilter from "@/components/year-filter";
 import DocumentFilters from "@/components/document-filters";
+import FolderBrowser from "@/components/folder-browser";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +37,8 @@ export default async function DocumentsPage({
 
   const year = str("year") ? Number(str("year")) : null;
   const page = str("page") ? Math.max(1, Number(str("page"))) : 1;
+  const folderId = str("folder") || null;
+  const unfiled = str("unfiled") === "1";
 
   const filters = {
     year,
@@ -46,9 +50,11 @@ export default async function DocumentsPage({
     page,
     pageSize: 15,
     sort: (str("sort") as "newest" | "oldest" | "title" | "year") || "newest",
+    folderId: folderId && !unfiled ? folderId : null,
+    unfiled: unfiled,
   };
 
-  const [result, years, departments] = await Promise.all([
+  const [result, years, departments, trees, chain] = await Promise.all([
     listDocuments(user, filters),
     availableYears(user),
     isAdminRole(user.role)
@@ -58,13 +64,28 @@ export default async function DocumentsPage({
             ? [{ id: user.departmentId, name: user.departmentName }]
             : [],
         ),
+    folderTrees(user),
+    folderId ? folderChain(folderId) : Promise.resolve([]),
   ]);
 
   const allYears = [...new Set([...years, new Date().getFullYear()])].sort((a, b) => b - a);
 
   const activeFilterCount = [
     year, filters.departmentId, filters.type, filters.product, filters.status, filters.q,
+    folderId, unfiled ? "unfiled" : null,
   ].filter(Boolean).length;
+
+  /** `All documents / Department / Folder / Sub-folder` */
+  const crumbs = chain.length
+    ? [
+        { label: "All documents", href: "/documents" },
+        ...chain.map((c, i) => ({
+          label: c.name,
+          href: `/documents?folder=${c.id}`,
+          last: i === chain.length - 1,
+        })),
+      ]
+    : null;
 
   return (
     <>
@@ -107,10 +128,41 @@ export default async function DocumentsPage({
         activeCount={activeFilterCount}
       />
 
-      <div className="mt-5 flex items-baseline justify-between">
+      {/* Folder breadcrumb — only when a folder is open */}
+      {crumbs && (
+        <nav aria-label="Folder path" className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
+          {crumbs.map((c, i) => (
+            <span key={c.href + i} className="flex items-center gap-1.5">
+              {i > 0 && <span className="text-ink-300">/</span>}
+              {"last" in c && c.last ? (
+                <span className="font-semibold text-black">{c.label}</span>
+              ) : (
+                <Link href={c.href} className="text-ink-500 hover:text-brand-600 hover:underline">
+                  {c.label}
+                </Link>
+              )}
+            </span>
+          ))}
+        </nav>
+      )}
+
+      <div className="mt-5 grid items-start gap-6 lg:grid-cols-[264px_minmax(0,1fr)]">
+        {/* Folder tree — creation is open to every role */}
+        <aside className="lg:sticky lg:top-24">
+          <FolderBrowser
+            trees={trees}
+            currentFolder={folderId && !unfiled ? folderId : null}
+            unfiled={unfiled}
+            defaultDepartmentId={user.departmentId ?? trees[0]?.departmentId ?? null}
+          />
+        </aside>
+
+        <div className="min-w-0">
+      <div className="flex items-baseline justify-between">
         <p className="text-[13px] text-ink-500">
           <span className="font-bold text-black">{result.total.toLocaleString()}</span>{" "}
           {result.total === 1 ? "document" : "documents"}
+          {unfiled ? " unfiled" : ""}
           {year ? ` filed in ${year}` : ""}
           {result.total > 0 && (
             <> · page {result.page} of {result.pageCount}</>
@@ -122,7 +174,8 @@ export default async function DocumentsPage({
         {result.rows.length ? (
           <FadeIn>
             <Card padded={false} className="overflow-hidden">
-              {/* Desktop table */}
+              {/* Desktop table — horizontally scrollable when it gets tight */}
+              <div className="overflow-x-auto">
               <table className="hidden w-full text-left md:table">
                 <thead>
                   <tr className="border-b border-ink-100 bg-gradient-to-r from-ink-50/90 via-ink-50/60 to-brand/[0.08]">
@@ -130,11 +183,11 @@ export default async function DocumentsPage({
                     <Th>Title</Th>
                     <Th>Product</Th>
                     <Th>Department</Th>
-                    <Th>Type</Th>
-                    <Th>Year</Th>
-                    <Th>Size</Th>
+                    <Th className="hidden lg:table-cell">Type</Th>
+                    <Th className="hidden lg:table-cell">Year</Th>
+                    <Th className="hidden xl:table-cell">Size</Th>
                     <Th>Status</Th>
-                    <Th>Filed</Th>
+                    <Th className="hidden xl:table-cell">Filed</Th>
                     <Th className="text-right">Actions</Th>
                   </tr>
                 </thead>
@@ -161,6 +214,14 @@ export default async function DocumentsPage({
                                 {d.counterparty}
                               </span>
                             )}
+                            {d.folder_name && (
+                              <span className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-ink-400">
+                                <svg viewBox="0 0 24 24" className="h-3 w-3 shrink-0" aria-hidden>
+                                  <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.5h9A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18V7.5Z" fill="currentColor" fillOpacity=".2" stroke="currentColor" strokeWidth="1.4" />
+                                </svg>
+                                {d.folder_name}
+                              </span>
+                            )}
                           </Link>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 align-top">
@@ -172,13 +233,13 @@ export default async function DocumentsPage({
                         <td className="px-4 py-3.5 align-top text-[13px] text-ink-600">
                           {d.department_name}
                         </td>
-                        <td className="px-4 py-3.5 align-top text-[13px] text-ink-600">
+                        <td className="hidden px-4 py-3.5 align-top text-[13px] text-ink-600 lg:table-cell">
                           {TYPE_LABELS[d.document_type] ?? d.document_type}
                         </td>
-                        <td className="px-4 py-3.5 align-top">
+                        <td className="hidden px-4 py-3.5 align-top lg:table-cell">
                           <span className="text-[13px] font-bold text-black">{d.filing_year}</span>
                         </td>
-                        <td className="px-4 py-3.5 align-top text-[13px] text-ink-500">
+                        <td className="hidden px-4 py-3.5 align-top text-[13px] text-ink-500 xl:table-cell">
                           {formatBytes(Number(d.size_bytes))}
                         </td>
                         <td className="px-4 py-3.5 align-top">
@@ -189,7 +250,7 @@ export default async function DocumentsPage({
                             <Badge tone="warning" className="ml-1">View only</Badge>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3.5 align-top text-[13px] text-ink-500">
+                        <td className="hidden whitespace-nowrap px-4 py-3.5 align-top text-[13px] text-ink-500 xl:table-cell">
                           {formatDate(d.filing_date)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
@@ -218,6 +279,7 @@ export default async function DocumentsPage({
                   })}
                 </tbody>
               </table>
+              </div>
 
               {/* Mobile cards */}
               <div className="divide-y divide-ink-100 md:hidden">
@@ -239,6 +301,14 @@ export default async function DocumentsPage({
                           {d.department_name} · {TYPE_LABELS[d.document_type] ?? d.document_type} ·{" "}
                           {d.filing_year} · {formatBytes(Number(d.size_bytes))}
                         </p>
+                        {d.folder_name && (
+                          <p className="mt-1 flex items-center gap-1 text-[11px] text-ink-400">
+                            <svg viewBox="0 0 24 24" className="h-3 w-3 shrink-0" aria-hidden>
+                              <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.5h9A1.5 1.5 0 0 1 21 10v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18V7.5Z" fill="currentColor" fillOpacity=".2" stroke="currentColor" strokeWidth="1.4" />
+                            </svg>
+                            {d.folder_name}
+                          </p>
+                        )}
                         <div className="mt-2">
                           <ProductBadge product={d.product} full />
                         </div>
@@ -293,6 +363,8 @@ export default async function DocumentsPage({
       </div>
 
       <Pagination page={result.page} pageCount={result.pageCount} total={result.total} />
+        </div>
+      </div>
     </>
   );
 }

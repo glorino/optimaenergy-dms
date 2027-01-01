@@ -4,7 +4,8 @@ import { requireSession } from "@/lib/auth";
 import { requireCapability, AuthError } from "@/lib/rbac";
 import { sql } from "@/lib/db";
 import { ROLE_LABELS, isAdminRole, type Role } from "@/lib/brand";
-import { PageHeader, Card, Badge, Avatar, Empty, formatDateTime } from "@/components/ui";
+import { PageHeader, Card, Badge, Empty, formatDateTime } from "@/components/ui";
+import UserAvatar from "@/components/user-avatar";
 import RotatingCaption from "@/components/rotating-caption";
 import NewUserDialog from "@/components/new-user-dialog";
 
@@ -46,6 +47,7 @@ export default async function UsersPage({
   const rows = (await sql`
     SELECT u.id, u.name, u.email, u.username, u.role, u.is_active, u.job_title,
            u.last_login_at, u.created_at, u.must_change_password,
+           u.avatar IS NOT NULL AS has_avatar,
            d.name AS department_name, d.id AS department_id
     FROM users u
     LEFT JOIN departments d ON d.id = u.department_id
@@ -66,6 +68,7 @@ export default async function UsersPage({
     id: string; name: string; email: string; username: string | null; role: Role; is_active: boolean;
     job_title: string | null; last_login_at: string | null; created_at: string;
     must_change_password: boolean; department_name: string | null; department_id: string | null;
+    has_avatar: boolean;
   }>;
 
   return (
@@ -107,7 +110,7 @@ export default async function UsersPage({
       </div>
 
       {rows.length ? (
-        <Card padded={false} className="overflow-hidden">
+        <Card padded={false} className="overflow-x-auto">
           <table className="hidden w-full text-left md:table">
             <thead>
               <tr className="border-b border-ink-100 bg-ink-50/70">
@@ -123,7 +126,7 @@ export default async function UsersPage({
                 <tr key={u.id} className="transition hover:bg-brand/[0.04]">
                   <td className="px-4 py-3.5">
                     <Link href={`/users/${u.id}`} className="flex items-center gap-3 group">
-                      <Avatar name={u.name} size={34} />
+                      <UserAvatar userId={u.id} name={u.name} size={34} known={Boolean(u.has_avatar)} />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-semibold text-black group-hover:underline">
                           {u.name}
@@ -170,7 +173,7 @@ export default async function UsersPage({
             {rows.map((u) => (
               <Link key={u.id} href={`/users/${u.id}`} className="block p-4 hover:bg-ink-50">
                 <div className="flex items-center gap-3">
-                  <Avatar name={u.name} size={36} />
+                  <UserAvatar userId={u.id} name={u.name} size={36} known={Boolean(u.has_avatar)} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-black">{u.name}</p>
                     <p className="truncate text-xs text-ink-400">

@@ -1,10 +1,11 @@
 import { requireSession } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { ROLE_LABELS, ROLE_CAPABILITIES, type Capability } from "@/lib/brand";
-import { PageHeader, Card, Badge, Avatar, formatDateTime, Alert } from "@/components/ui";
+import { PageHeader, Card, Badge, formatDateTime, Alert } from "@/components/ui";
 import RotatingCaption from "@/components/rotating-caption";
 import PasswordForm from "./password-form";
 import SessionsPanel from "./sessions-panel";
+import AvatarPanel from "./avatar-panel";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -88,19 +89,18 @@ export default async function SettingsPage({
           {/* ------------------------------------------------- Profile */}
           <Card>
             <h2 className="mb-5 text-base font-bold text-black">Profile</h2>
-            <div className="flex items-center gap-4">
-              <Avatar name={user.name} size={60} />
-              <div className="min-w-0">
-                <p className="truncate text-lg font-extrabold text-black">{user.name}</p>
-                <p className="truncate text-sm text-ink-500">{user.email}</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Badge tone="brand">{ROLE_LABELS[user.role]}</Badge>
-                  <Badge tone="neutral">
-                    {user.departmentName ?? "All departments"}
-                  </Badge>
-                </div>
+          <AvatarPanel userId={user.id} name={user.name} hasPhoto={user.hasAvatar}>
+            <div className="min-w-0">
+              <p className="truncate text-lg font-extrabold text-black">{user.name}</p>
+              <p className="truncate text-sm text-ink-500">{user.email}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Badge tone="brand">{ROLE_LABELS[user.role]}</Badge>
+                <Badge tone="neutral">
+                  {user.departmentName ?? "All departments"}
+                </Badge>
               </div>
             </div>
+          </AvatarPanel>
 
             <dl className="mt-6 grid gap-x-6 gap-y-3.5 sm:grid-cols-2">
               <Detail label="Department" value={user.departmentName ?? "— all departments"} />

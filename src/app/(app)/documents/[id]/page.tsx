@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { getDocument } from "@/lib/documents";
+import { folderChain } from "@/lib/folders";
+import { listDocumentSignatures } from "@/lib/signatures";
 import { canEditDocument, canDeleteDocument, canDownloadDocument, AuthError } from "@/lib/rbac";
 import { sql } from "@/lib/db";
 import { DOCUMENT_TYPES, DOCUMENT_STATUSES, isGlobalRole, productLabel, ACCESS_LEVELS } from "@/lib/brand";
@@ -10,6 +12,8 @@ import {
 } from "@/components/ui";
 import { FadeIn, RiseCard } from "@/components/motion";
 import DocumentActions from "./document-actions";
+import VersionUpload from "./version-upload";
+import SignaturePanel from "@/components/signature-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +40,7 @@ export default async function DocumentDetailPage({
 
   if (!doc) notFound();
 
-  const [versions, activity] = await Promise.all([
+  const [versions, activity, signatures, folderPath] = await Promise.all([
     sql`
       SELECT v.id, v.version, v.file_name, v.size_bytes, v.note, v.created_at,
              u.name AS author
@@ -52,6 +56,8 @@ export default async function DocumentDetailPage({
       ORDER BY created_at DESC
       LIMIT 12
     `,
+    listDocumentSignatures(id),
+    doc.folder_id ? folderChain(doc.folder_id) : Promise.resolve([]),
   ]);
 
   const canEdit = canEditDocument(user, doc);
@@ -63,6 +69,23 @@ export default async function DocumentDetailPage({
   const rows: Array<[string, React.ReactNode]> = [
     ["Reference", <span key="r" className="font-mono font-bold text-brand-700">{doc.reference}</span>],
     ["Department", doc.department_name],
+    [
+      "Folder",
+      folderPath.length ? (
+        <span key="f" className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          {folderPath.map((f, i) => (
+            <span key={f.id} className="flex items-center gap-1.5">
+              {i > 0 && <span className="text-ink-300">/</span>}
+              <Link href={`/documents?folder=${f.id}`} className="text-brand-700 hover:underline">
+                {f.name}
+              </Link>
+            </span>
+          ))}
+        </span>
+      ) : (
+        <span key="f" className="text-ink-400">Unfiled</span>
+      ),
+    ],
     ["Document type", TYPE_LABELS[doc.document_type] ?? doc.document_type],
     ["Product", <span key="p" className="font-semibold">{productLabel(doc.product)}</span>],
     [
@@ -121,6 +144,9 @@ export default async function DocumentDetailPage({
         <Badge tone="brand">{doc.filing_year}</Badge>
         <ProductBadge product={doc.product} full />
         <Badge tone="neutral">{TYPE_LABELS[doc.document_type] ?? doc.document_type}</Badge>
+        {signatures.length > 0 && (
+          <Badge tone="success">✍ {signatures.length} {signatures.length === 1 ? "signature" : "signatures"}</Badge>
+        )}
         {viewOnly && <Badge tone="warning">👁 View only — download disabled</Badge>}
         {doc.confidentiality !== "INTERNAL" && doc.confidentiality !== "PUBLIC" && (
           <Badge tone="danger">{doc.confidentiality}</Badge>
@@ -153,33 +179,89 @@ export default async function DocumentDetailPage({
             </dl>
           </FadeIn>
 
+          <FadeIn delay={0.06}>
+            <SignaturePanel
+              documentId={doc.id}
+              existing={signatures}
+              signedAlready={signatures.some((s) => s.userId === user.id)}
+            />
+          </FadeIn>
+
           <FadeIn delay={0.08} className="card p-5 sm:p-6">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-black">Version history</h2>
-              <Badge tone="neutral">v{doc.version}</Badge>
+              <div className="flex items-center gap-2">
+                <Badge tone="neutral">v{doc.version}</Badge>
+                {canEdit && <VersionUpload documentId={doc.id} />}
+              </div>
             </div>
-            {(versions as unknown as Array<Record<string, unknown>>).length ? (
-              <ol className="space-y-3">
-                {(versions as unknown as Array<Record<string, unknown>>).map((v, i) => (
-                  <li key={String(v.id)} className="flex items-start gap-3 rounded-lg border border-ink-100 p-3.5">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-black text-[11px] font-extrabold text-brand">
-                      v{String(v.version)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-black">{String(v.file_name)}</p>
-                      <p className="mt-0.5 text-xs text-ink-400">
-                        {formatBytes(Number(v.size_bytes))} · {String(v.author ?? "Unknown")} ·{" "}
-                        {formatDateTime(String(v.created_at))}
-                      </p>
-                      {v.note ? <p className="mt-1 text-xs text-ink-500">{String(v.note)}</p> : null}
-                    </div>
-                    {i === 0 && <Badge tone="success">Current</Badge>}
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="rounded-lg bg-ink-50 px-4 py-4 text-center text-[13px] text-ink-500">
-                Original upload — no later versions.
+
+            <ol className="space-y-3">
+              {/* The live file — always version N. */}
+              <li className="flex items-start gap-3 rounded-lg border border-ink-100 bg-ink-50/60 p-3.5">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-black text-[11px] font-extrabold text-brand">
+                  v{doc.version}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-semibold text-black">{doc.file_name}</p>
+                  <p className="mt-0.5 text-xs text-ink-400">
+                    {formatBytes(Number(doc.size_bytes))} · {doc.uploader_name || "Unknown"} ·{" "}
+                    {formatDateTime(doc.updated_at)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Badge tone="success">Current</Badge>
+                  <a
+                    href={
+                      canDownload
+                        ? `/api/documents/${doc.id}/download`
+                        : `/api/documents/${doc.id}/download?view=1`
+                    }
+                    target={canDownload ? undefined : "_blank"}
+                    rel="noopener noreferrer"
+                    className="text-[13px] font-bold text-brand-700 hover:underline"
+                    title={canDownload ? "Download current file" : "Open current file"}
+                  >
+                    {canDownload ? "⬇" : "👁"}
+                  </a>
+                </div>
+              </li>
+
+              {(
+                versions as unknown as Array<Record<string, unknown>>
+              ).map((v) => (
+                <li key={String(v.id)} className="flex items-start gap-3 rounded-lg border border-ink-100 p-3.5">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ink-100 text-[11px] font-extrabold text-ink-600">
+                    v{String(v.version)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm font-semibold text-black">{String(v.file_name)}</p>
+                    <p className="mt-0.5 text-xs text-ink-400">
+                      {formatBytes(Number(v.size_bytes))} · {String(v.author ?? "Unknown")} ·{" "}
+                      {formatDateTime(String(v.created_at))}
+                    </p>
+                    {v.note ? (
+                      <p className="mt-1 text-xs text-ink-500">{`Change note: ${String(v.note)}`}</p>
+                    ) : null}
+                  </div>
+                  <a
+                    href={`/api/documents/${doc.id}/versions/${String(v.version)}/download${
+                      canDownload ? "" : "?view=1"
+                    }`}
+                    target={canDownload ? undefined : "_blank"}
+                    rel="noopener noreferrer"
+                    className="shrink-0 text-[13px] font-bold text-brand-700 hover:underline"
+                    title={canDownload ? "Download this version" : "Open this version"}
+                  >
+                    {canDownload ? "⬇" : "👁"}
+                  </a>
+                </li>
+              ))}
+            </ol>
+
+            {!(versions as unknown as Array<unknown>).length && (
+              <p className="mt-3 rounded-lg bg-ink-50 px-4 py-3 text-center text-[13px] text-ink-500">
+                Original upload — no later versions yet.
               </p>
             )}
           </FadeIn>

@@ -33,6 +33,8 @@ export interface DocumentRow {
   product: string;
   department_id: string;
   department_name: string;
+  folder_id: string | null;
+  folder_name: string | null;
   filing_year: number;
   filing_date: string;
   period_start: string | null;
@@ -68,6 +70,12 @@ export interface DocumentFilters {
   page?: number;
   pageSize?: number;
   sort?: "newest" | "oldest" | "title" | "year";
+  /** Browse one folder — sub-folders are included automatically. */
+  folderId?: string | null;
+  /** `null` = only documents with no folder (the "Unfiled" bucket). */
+  folderIds?: string[] | null;
+  /** Only records with no folder. */
+  unfiled?: boolean;
 }
 
 export interface Paged<T> {
@@ -100,12 +108,26 @@ function buildWhere(user: SessionUser, f: DocumentFilters) {
   if (f.type) push("d.document_type = ?", f.type);
   if (f.product) push("d.product = ?", f.product);
   if (f.status) push("d.status = ?", f.status);
+  if (f.unfiled) {
+    clauses.push("d.folder_id IS NULL");
+  } else if (f.folderIds) {
+    if (!f.folderIds.length) clauses.push("FALSE");
+    else push("d.folder_id = ANY(?)", f.folderIds);
+  }
   if (f.q && f.q.trim()) {
     params.push(`%${f.q.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`);
     const i = params.length;
     clauses.push(
       `(d.title ILIKE $${i} OR d.reference ILIKE $${i} OR d.counterparty ILIKE $${i} ` +
-        `OR d.description ILIKE $${i} OR array_to_string(d.tags,' ') ILIKE $${i})`,
+        `OR d.description ILIKE $${i} OR array_to_string(d.tags,' ') ILIKE $${i} ` +
+        // Any folder in the record's path matches, not just the leaf folder:
+        // searching a parent folder should surface what is filed beneath it.
+        `OR EXISTS (` +
+        `WITH RECURSIVE anc AS (` +
+        `  SELECT id, name, parent_id FROM folders WHERE id = d.folder_id` +
+        `  UNION ALL` +
+        `  SELECT f.id, f.name, f.parent_id FROM folders f JOIN anc a ON f.id = a.parent_id` +
+        `) SELECT 1 FROM anc WHERE anc.name ILIKE $${i}))`,
     );
   }
 
@@ -122,6 +144,23 @@ const ORDER_BY: Record<NonNullable<DocumentFilters["sort"]>, string> = {
   year: "d.filing_year DESC, d.created_at DESC",
 };
 
+/** The folder plus every folder beneath it (so browsing a folder is inclusive). */
+export async function descendantFolderIds(folderId: string): Promise<string[]> {
+  if (!UUID_RE.test(folderId)) return [];
+  const { neon } = await import("@neondatabase/serverless");
+  const run = neon(process.env.DATABASE_URL!);
+  const rows = await run(
+    `WITH RECURSIVE tree AS (
+       SELECT id FROM folders WHERE id = $1
+       UNION ALL
+       SELECT f.id FROM folders f JOIN tree t ON f.parent_id = t.id
+     )
+     SELECT id::text AS id FROM tree`,
+    [folderId],
+  );
+  return (rows as Array<{ id: string }>).map((r) => r.id);
+}
+
 export async function listDocuments(
   user: SessionUser,
   filters: DocumentFilters = {},
@@ -129,7 +168,15 @@ export async function listDocuments(
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, filters.pageSize ?? 20));
   const offset = (page - 1) * pageSize;
-  const { where, params } = buildWhere(user, filters);
+
+  // Browsing a folder also shows everything filed in its sub-folders.
+  const resolved: DocumentFilters = { ...filters };
+  if (resolved.folderId) {
+    resolved.folderIds = await descendantFolderIds(resolved.folderId);
+    resolved.unfiled = false;
+  }
+
+  const { where, params } = buildWhere(user, resolved);
   const order = ORDER_BY[filters.sort ?? "newest"];
 
   // Parameterised raw SQL — Neon HTTP driver accepts positional params.
@@ -137,13 +184,16 @@ export async function listDocuments(
   const run = neon(process.env.DATABASE_URL!);
 
   const countRows = await run(
-    `SELECT count(*)::int AS total FROM documents d WHERE ${where}`,
+    `SELECT count(*)::int AS total FROM documents d
+     LEFT JOIN folders fol ON fol.id = d.folder_id
+     WHERE ${where}`,
     params,
   );
 
   const rows = await run(
     `SELECT d.id, d.reference, d.title, d.description, d.document_type, d.product,
             d.department_id, dep.name AS department_name, d.filing_year,
+            d.folder_id, fol.name AS folder_name,
             d.filing_date::text AS filing_date, d.period_start::text AS period_start,
             d.period_end::text AS period_end, d.counterparty, d.status,
             d.confidentiality, d.access_level, d.tags, d.file_name, d.mime_type,
@@ -152,6 +202,7 @@ export async function listDocuments(
             d.created_at, d.updated_at
      FROM documents d
      JOIN departments dep ON dep.id = d.department_id
+     LEFT JOIN folders fol ON fol.id = d.folder_id
      LEFT JOIN users u ON u.id = d.uploaded_by
      WHERE ${where}
      ORDER BY ${order}
@@ -177,6 +228,7 @@ export async function getDocument(user: SessionUser, id: string): Promise<Docume
   const rows = await run(
     `SELECT d.id, d.reference, d.title, d.description, d.document_type, d.product,
             d.department_id, dep.name AS department_name, d.filing_year,
+            d.folder_id, fol.name AS folder_name,
             d.filing_date::text AS filing_date, d.period_start::text AS period_start,
             d.period_end::text AS period_end, d.counterparty, d.status,
             d.confidentiality, d.access_level, d.tags, d.file_name, d.mime_type,
@@ -185,6 +237,7 @@ export async function getDocument(user: SessionUser, id: string): Promise<Docume
             d.created_at, d.updated_at
      FROM documents d
      JOIN departments dep ON dep.id = d.department_id
+     LEFT JOIN folders fol ON fol.id = d.folder_id
      LEFT JOIN users u ON u.id = d.uploaded_by
      WHERE d.id = $1
        AND d.deleted_at IS NULL AND d.purged_at IS NULL
@@ -287,6 +340,7 @@ export async function listRecycleBin(user: SessionUser): Promise<BinRow[]> {
   const rows = await run(
     `SELECT d.id, d.reference, d.title, d.description, d.document_type, d.product,
             d.department_id, dep.name AS department_name, d.filing_year,
+            d.folder_id, fol.name AS folder_name,
             d.filing_date::text AS filing_date, d.period_start::text AS period_start,
             d.period_end::text AS period_end, d.counterparty, d.status,
             d.confidentiality, d.access_level, d.tags, d.file_name, d.mime_type,
@@ -298,6 +352,7 @@ export async function listRecycleBin(user: SessionUser): Promise<BinRow[]> {
             d.created_at, d.updated_at
      FROM documents d
      JOIN departments dep ON dep.id = d.department_id
+     LEFT JOIN folders fol ON fol.id = d.folder_id
      LEFT JOIN users u ON u.id = d.uploaded_by
      LEFT JOIN users du ON du.id = d.deleted_by
      WHERE d.deleted_at IS NOT NULL AND d.purged_at IS NULL
@@ -315,6 +370,7 @@ export async function listArchive(): Promise<DocumentRow[]> {
   const rows = await run(
     `SELECT d.id, d.reference, d.title, d.description, d.document_type, d.product,
             d.department_id, dep.name AS department_name, d.filing_year,
+            d.folder_id, fol.name AS folder_name,
             d.filing_date::text AS filing_date, d.period_start::text AS period_start,
             d.period_end::text AS period_end, d.counterparty, d.status,
             d.confidentiality, d.access_level, d.tags, d.file_name, d.mime_type,
@@ -324,6 +380,7 @@ export async function listArchive(): Promise<DocumentRow[]> {
             d.created_at, d.updated_at
      FROM documents d
      JOIN departments dep ON dep.id = d.department_id
+     LEFT JOIN folders fol ON fol.id = d.folder_id
      LEFT JOIN users u ON u.id = d.uploaded_by
      WHERE d.purged_at IS NOT NULL
      ORDER BY d.purged_at DESC`,
