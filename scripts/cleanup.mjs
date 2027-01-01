@@ -94,12 +94,28 @@ const notes = await client.query(
   `DELETE FROM notifications
     WHERE title LIKE 'Smoke Notice %'
        OR title LIKE 'Smoke Broadcast %'
+       OR title = 'demo'
        OR body LIKE '%Version Probe %'
        OR body LIKE '%Folder Filing %'
        OR body LIKE '%Manual Version Demo %'
     RETURNING title`,
 );
 for (const n of notes.rows) console.log(`  ✓ removed notification ${n.title}`);
+
+// 2a2b. Stale automatic alerts: filing/version/signing notifications whose
+//       referenced document no longer exists (hard-deleted smoke probes).
+//       Keeps the bell clean so it only ever shows live records.
+const stale = await client.query(
+  `DELETE FROM notifications
+    WHERE title IN ('New record filed', 'Record updated', 'Document signed')
+      AND strpos(body, '“') > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM documents d
+        WHERE strpos(body, '“' || d.title || '”') > 0
+      )
+    RETURNING title`,
+);
+if (stale.rowCount) console.log(`  ✓ removed ${stale.rowCount} stale document alert(s)`);
 
 // 2a3. The profile photo uploaded by the smoke run (only if it is still the
 //      1×1 test PNG — a photo the real account owner chose is left alone).
