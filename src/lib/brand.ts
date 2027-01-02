@@ -143,12 +143,10 @@ export function canSeeArchive(role: string): boolean {
 // (binders marked "AGO", "PMS", "WAYBILL", "STOCK REPORT", "SUPPLIER LEASE"…)
 // ---------------------------------------------------------------------------
 
+/** The company deals only in AGO and PMS — the pickers everywhere offer these. */
 export const PRODUCTS = [
   { value: "AGO", label: "AGO", full: "Automotive Gas Oil (Diesel)" },
   { value: "PMS", label: "PMS", full: "Premium Motor Spirit (Petrol)" },
-  { value: "DPK", label: "DPK", full: "Dual Purpose Kerosene" },
-  { value: "JET_A1", label: "JET A-1", full: "Aviation Turbine Fuel" },
-  { value: "OTHER", label: "Other", full: "Non-fuel / General" },
 ] as const;
 
 export type ProductValue = (typeof PRODUCTS)[number]["value"];
@@ -200,13 +198,14 @@ export const RECYCLE_BIN_DAYS = 30;
 /** Product presentation — AGO and PMS are two distinct products. */
 export function productInfo(value: string): { value: string; label: string; full: string } {
   const p = PRODUCTS.find((x) => x.value === value);
-  return p ? { value: p.value, label: p.label, full: p.full } : { value, label: value, full: value };
+  // Legacy values (filed before the list was trimmed) still render sensibly.
+  return p ? { value: p.value, label: p.label, full: p.full } : { value, label: value, full: "" };
 }
 
 /** "AGO — Automotive Gas Oil (Diesel)" / "AGO (Automotive Gas Oil)" for compact UI. */
 export function productLabel(value: string, compact = false): string {
   const p = productInfo(value);
-  if (p.value === "OTHER") return p.label;
+  if (p.value === "OTHER" || !p.full) return p.label;
   return compact ? `${p.label} · ${p.full}` : `${p.label} — ${p.full}`;
 }
 

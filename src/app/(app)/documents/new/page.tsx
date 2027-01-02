@@ -73,6 +73,7 @@ export default async function NewDocumentPage({
           products={PRODUCTS.map((p) => ({ value: p.value, label: p.label, full: p.full }))}
           defaultYear={sp.year ? Number(sp.year) : currentYear}
           currentUserName={user.name}
+          canSetAccess={isAdminRole(user.role)}
         />
 
         <aside className="space-y-4">

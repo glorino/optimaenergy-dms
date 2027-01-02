@@ -57,7 +57,7 @@ export default async function LoginPage({
             </span>
             {/* Seven three-line headlines roll through this focus line. */}
             <HeroHeadline className="mt-5 text-[42px] font-extrabold leading-[1.08] tracking-tight" />
-            <p className="mt-5 max-w-md text-[15px] leading-relaxed text-ink-300">
+            <p className="mt-5 max-w-md text-[15px] leading-relaxed text-white">
               Retire the shelved arch files. AGO and PMS waybills, stock reports,
               supplier leases and correspondence — filed by department, searchable
               in seconds, and protected by role-based access.
@@ -71,7 +71,7 @@ export default async function LoginPage({
               ].map((x) => (
                 <div key={x.k}>
                   <p className="text-[13px] font-bold text-white">{x.k}</p>
-                  <p className="mt-1 text-[11px] uppercase tracking-wider text-ink-400">
+                  <p className="mt-1 text-[11px] uppercase tracking-wider text-white">
                     {x.v}
                   </p>
                 </div>
@@ -79,7 +79,7 @@ export default async function LoginPage({
             </div>
           </FadeIn>
 
-          <p className="text-xs text-ink-500">
+          <p className="text-xs text-white">
             © {new Date().getFullYear()} Optima Energy Resources. All rights reserved.
           </p>
         </div>

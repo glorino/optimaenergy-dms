@@ -257,15 +257,10 @@ export function ProductBadge({
   const TONE: Record<string, string> = {
     AGO: "bg-amber-100 text-amber-800 ring-amber-600/25",
     PMS: "bg-sky-100 text-sky-800 ring-sky-600/25",
-    DPK: "bg-emerald-100 text-emerald-800 ring-emerald-600/25",
-    JET_A1: "bg-violet-100 text-violet-800 ring-violet-600/25",
   };
   const LABEL: Record<string, string> = {
     AGO: "AGO · Automotive Gas Oil (Diesel)",
     PMS: "PMS · Premium Motor Spirit (Petrol)",
-    DPK: "DPK · Dual Purpose Kerosene",
-    JET_A1: "JET A-1 · Aviation Turbine Fuel",
-    OTHER: "Other",
   };
   return (
     <span

@@ -103,26 +103,16 @@ export default function Sidebar({ user }: { user: SessionUser }) {
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Brand */}
-        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
-          <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full ring-2 ring-brand/60">
-            <Image
-              src="/icon.png"
-              alt=""
-              aria-hidden
-              width={40}
-              height={40}
-              className="h-full w-full object-contain"
-            />
-          </span>
-          <span className="leading-none">
-            <span className="block text-lg font-extrabold tracking-tight text-white">
-              optima<span className="text-brand">.</span>
-            </span>
-            <span className="block text-[9px] font-semibold uppercase tracking-[0.2em] text-ink-400">
-              Energy Resources
-            </span>
-          </span>
+        {/* Brand — the exact lockup from the landing page: the mark reads as
+            the "O", "ptima" sits low against it, and there is no stray dot. */}
+        <div className="border-b border-white/10 px-5 py-4">
+          <Image
+            src="/logo.jpeg"
+            alt="Optima Energy Resources"
+            width={1080}
+            height={533}
+            className="h-auto w-full max-w-[160px] object-contain object-left"
+          />
         </div>
 
         {nav}

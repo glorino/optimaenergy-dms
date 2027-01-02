@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Field, Alert } from "@/components/ui";
 import { useToast } from "@/components/toast";
+import SignaturePad from "@/components/signature-pad";
 
 interface Opt {
   value: string;
@@ -23,6 +24,7 @@ export default function UploadForm({
   products,
   defaultYear,
   currentUserName,
+  canSetAccess,
 }: {
   departments: Array<{ id: string; name: string }>;
   defaultDepartmentId: string;
@@ -30,6 +32,8 @@ export default function UploadForm({
   products: Opt[];
   defaultYear: number;
   currentUserName: string;
+  /** Access level is an admin control — hidden from normal staff uploads. */
+  canSetAccess: boolean;
 }) {
   const router = useRouter();
   const { push } = useToast();
@@ -58,9 +62,13 @@ export default function UploadForm({
   // Folder picker — options follow the selected department.
   const [folders, setFolders] = useState<Array<{ id: string; path: string }>>([]);
   const [newFolder, setNewFolder] = useState("");
+  const [newParentId, setNewParentId] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [pickingNew, setPickingNew] = useState(false);
   const [lastFolder, setLastFolder] = useState("");
+
+  // Set once the file is safely stored — renders the optional sign step.
+  const [uploaded, setUploaded] = useState<{ id: string; reference?: string; redirect: string } | null>(null);
 
   // Restore the previous filing destination after hydration (localStorage is
   // unavailable during SSR, so this cannot live in the initial state).
@@ -116,13 +124,29 @@ export default function UploadForm({
       const res = await fetch("/api/folders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ departmentId: form.departmentId, name }),
+        body: JSON.stringify({
+          departmentId: form.departmentId,
+          parentId: newParentId || null,
+          name,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Unable to create the folder.");
-      setFolders((list) => [...list, { id: data.folder.id, path: name }].sort((a, b) => a.path.localeCompare(b.path)));
+      // Re-load the picker so nested paths ("Parent / Child") render correctly.
+      try {
+        const refreshed = await fetch(
+          `/api/folders?departmentId=${encodeURIComponent(form.departmentId)}`,
+        );
+        if (refreshed.ok) {
+          const opts = ((await refreshed.json()).options ?? []) as Array<{ id: string; path: string }>;
+          setFolders(opts);
+        }
+      } catch {
+        /* picker refresh is best-effort — the folder itself was created */
+      }
       set("folderId", data.folder.id);
       setNewFolder("");
+      setNewParentId("");
       setPickingNew(false);
       push("success", `Folder "${name}" created`);
     } catch (err) {
@@ -200,8 +224,19 @@ export default function UploadForm({
       }
 
       push("success", `Filed as ${result.reference ?? ""}`.trim());
-      router.push(result.redirect ?? "/documents");
-      router.refresh();
+      // Stay on the page for the optional signature step — both actions in it
+      // continue to the record.
+      if (!result.id) {
+        // Defensive: the API always returns an id, but never strand the user.
+        router.push(result.redirect ?? "/documents");
+        router.refresh();
+        return;
+      }
+      setUploaded({
+        id: result.id,
+        reference: result.reference,
+        redirect: result.redirect ?? "/documents",
+      });
     } catch {
       setError("Upload failed. Check your connection and try again.");
       setLoading(false);
@@ -212,6 +247,17 @@ export default function UploadForm({
   const years: number[] = [];
   const now = new Date().getFullYear();
   for (let y = now + 1; y >= 2015; y--) years.push(y);
+
+  // The record is safely stored — offer the signature step before leaving.
+  if (uploaded) {
+    return (
+      <AfterUpload
+        documentId={uploaded.id}
+        reference={uploaded.reference}
+        redirect={uploaded.redirect}
+      />
+    );
+  }
 
   return (
     <form onSubmit={submit} className="card space-y-5 p-5 sm:p-6" noValidate>
@@ -398,9 +444,11 @@ export default function UploadForm({
               const v = e.target.value;
               if (v === "__new") {
                 setPickingNew(true);
+                setNewParentId("");
                 return;
               }
               setPickingNew(false);
+              setNewParentId("");
               set("folderId", v);
             }}
           >
@@ -414,31 +462,50 @@ export default function UploadForm({
           </select>
         </Field>
 
-        <Field label="Create a folder" htmlFor="f-newfolder" hint="&nbsp;">
+        <Field
+          label="Create a folder"
+          htmlFor="f-newfolder"
+          hint={pickingNew ? "Optionally nest it inside an existing folder" : "\u00A0"}
+        >
           {pickingNew ? (
-            <div className="flex items-center gap-2">
-              <input
-                id="f-newfolder"
-                className="input min-w-0 flex-1"
-                placeholder="e.g. Waybills / 2026"
-                value={newFolder}
-                maxLength={80}
-                onChange={(e) => setNewFolder(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    void createFolderFromForm();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn-dark btn-sm shrink-0"
-                disabled={creatingFolder || !newFolder.trim()}
-                onClick={() => void createFolderFromForm()}
+            <div className="space-y-2">
+              <select
+                className="input cursor-pointer"
+                value={newParentId}
+                onChange={(e) => setNewParentId(e.target.value)}
+                aria-label="Parent folder"
               >
-                {creatingFolder ? "…" : "Create"}
-              </button>
+                <option value="">Top level (no parent folder)</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.path}
+                  </option>
+                ))}
+              </select>
+              <div className="flex items-center gap-2">
+                <input
+                  id="f-newfolder"
+                  className="input min-w-0 flex-1"
+                  placeholder={newParentId ? "Sub-folder name" : "e.g. Waybills / 2026"}
+                  value={newFolder}
+                  maxLength={80}
+                  onChange={(e) => setNewFolder(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void createFolderFromForm();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-dark btn-sm shrink-0"
+                  disabled={creatingFolder || !newFolder.trim()}
+                  onClick={() => void createFolderFromForm()}
+                >
+                  {creatingFolder ? "…" : "Create"}
+                </button>
+              </div>
             </div>
           ) : (
             <p className="pt-2 text-[12.5px] text-ink-400">
@@ -508,6 +575,8 @@ export default function UploadForm({
       </div>
 
       {/* ------------------------------------------- Access level (view/download) */}
+      {/* Admin control — normal staff uploads default to view & download. */}
+      {canSetAccess && (
       <fieldset>
         <legend className="label">
           Access level<span className="ml-1 text-brand">*</span>
@@ -572,6 +641,7 @@ export default function UploadForm({
           View-only records can still be opened by their uploader and by Department Admins and above.
         </p>
       </fieldset>
+      )}
 
       <Field label="Description" htmlFor="f-desc">
         <textarea
@@ -606,7 +676,7 @@ function xhrUpload(
   url: string,
   formData: FormData,
   onProgress: (pct: number) => void,
-): Promise<{ ok: boolean; error?: string; redirect?: string; reference?: string }> {
+): Promise<{ ok: boolean; error?: string; redirect?: string; reference?: string; id?: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
@@ -617,7 +687,12 @@ function xhrUpload(
       try {
         const data = JSON.parse(xhr.responseText || "{}");
         if (xhr.status >= 200 && xhr.status < 300) {
-          resolve({ ok: true, redirect: data.redirect, reference: data.document?.reference });
+          resolve({
+            ok: true,
+            redirect: data.redirect,
+            reference: data.document?.reference,
+            id: data.document?.id,
+          });
         } else {
           resolve({ ok: false, error: data.error ?? "Upload failed." });
         }
@@ -628,4 +703,117 @@ function xhrUpload(
     xhr.onerror = () => reject(new Error("network"));
     xhr.send(formData);
   });
+}
+
+/**
+ * Post-upload step — the record is already stored; offer the digital
+ * signature right here (draw/stylus or a reused saved signature) or skip.
+ * Either way the user lands on the new record.
+ */
+function AfterUpload({
+  documentId,
+  reference,
+  redirect,
+}: {
+  documentId: string;
+  reference?: string;
+  redirect: string;
+}) {
+  const router = useRouter();
+  const { push } = useToast();
+  const [value, setValue] = useState<string | null>(null);
+  const [source, setSource] = useState<"DRAWN" | "UPLOADED">("DRAWN");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reuse the signature saved on the account so repeat filing is one click.
+  useEffect(() => {
+    fetch("/api/signatures/me")
+      .then((r) => (r.ok ? r.json() : { signature: null }))
+      .then((d) => {
+        if (d.signature?.image) {
+          setValue(d.signature.image);
+          setSource(d.signature.source ?? "DRAWN");
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function sign() {
+    if (!value || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/documents/${documentId}/sign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: value, source, save: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Unable to record your signature.");
+      push("success", "Signature recorded on this document");
+      router.push(redirect);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to record your signature.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card space-y-5 p-5 sm:p-6">
+      <div className="flex items-start gap-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-100 text-xl">
+          ✅
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-base font-bold text-black">
+            Filed{reference ? ` as ${reference}` : ""} — add your signature?
+          </h2>
+          <p className="mt-1 text-sm text-ink-500">
+            Signing is optional. You can sign now, or later from the document page.
+          </p>
+        </div>
+      </div>
+
+      <SignaturePad
+        value={value}
+        onChange={setValue}
+        onModeChange={(m) => setSource(m === "upload" ? "UPLOADED" : "DRAWN")}
+        height={170}
+        disabled={busy}
+      />
+
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <div className="flex flex-col gap-3 border-t border-ink-100 pt-5 sm:flex-row-reverse">
+        <Button
+          type="button"
+          variant="primary"
+          className="flex-1 py-3 text-[15px]"
+          disabled={!value || busy}
+          onClick={() => void sign()}
+        >
+          {busy ? "Recording…" : "✍ Sign & open record"}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="py-3"
+          disabled={busy}
+          onClick={() => {
+            router.push(redirect);
+            router.refresh();
+          }}
+        >
+          Skip for now — open record
+        </Button>
+      </div>
+
+      <p className="text-center text-[12px] leading-relaxed text-ink-400">
+        Your signature is stored with your name, role, the exact time and your IP
+        address — it cannot be edited afterwards.
+      </p>
+    </div>
+  );
 }

@@ -49,6 +49,10 @@ export default async function DashboardPage({
   const options = years.filter((y) => knownYears.has(y) || y === new Date().getFullYear());
 
   const global = isGlobalRole(user.role);
+  // "Admin" everywhere on this page means Department Admin and above — normal
+  // (staff) dashboards drop the department count card and the By department
+  // panel, which carry no information outside an admin's wider view.
+  const admin = isAdminRole(user.role);
 
   const typeTotal = stats.byType.reduce((sum, r) => sum + r.count, 0);
   const deptTotal = stats.byDepartment.reduce((sum, r) => sum + r.count, 0);
@@ -75,7 +79,10 @@ export default async function DashboardPage({
       />
 
       {/* -------------------------------------------------------- Stats */}
-      <Stagger className="grid grid-cols-2 gap-4 lg:grid-cols-4" gap={0.08}>
+      <Stagger
+        className={`grid grid-cols-2 gap-4 ${admin ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}
+        gap={0.08}
+      >
         <StaggerItem>
           <Stat
             tone="brand"
@@ -85,15 +92,17 @@ export default async function DashboardPage({
             hint={year ? `Filing year ${year}` : "All years"}
           />
         </StaggerItem>
-        <StaggerItem>
-          <Stat
-            tone="sky"
-            icon="🏢"
-            label="Departments"
-            value={deptCount[0]?.c ?? 0}
-            hint={global ? "Active" : "Visible to you"}
-          />
-        </StaggerItem>
+        {admin && (
+          <StaggerItem>
+            <Stat
+              tone="sky"
+              icon="🏢"
+              label="Departments"
+              value={deptCount[0]?.c ?? 0}
+              hint={global ? "Active" : "Visible to you"}
+            />
+          </StaggerItem>
+        )}
         <StaggerItem>
           <Stat
             tone="emerald"
@@ -106,16 +115,16 @@ export default async function DashboardPage({
         <StaggerItem>
           <Stat
             tone="violet"
-            icon={isAdminRole(user.role) ? "👥" : "🪪"}
-            label={isAdminRole(user.role) ? "Active users" : "Your department"}
-            value={isAdminRole(user.role) ? (userCount[0]?.c ?? 0) : (user.departmentName ?? "—")}
-            hint={isAdminRole(user.role) ? "Enabled accounts" : "Scoped access"}
+            icon={admin ? "👥" : "🪪"}
+            label={admin ? "Active users" : "Your department"}
+            value={admin ? (userCount[0]?.c ?? 0) : (user.departmentName ?? "—")}
+            hint={admin ? "Enabled accounts" : undefined}
           />
         </StaggerItem>
       </Stagger>
 
       {/* ------------------------------------------------------- Charts */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className={`mt-6 grid gap-6 ${admin ? "lg:grid-cols-2" : ""}`}>
         <RiseCard className="card p-5 sm:p-6">
           <PanelHead
             icon="🗂"
@@ -139,28 +148,28 @@ export default async function DashboardPage({
           )}
         </RiseCard>
 
-        <RiseCard delay={0.08} className="card p-5 sm:p-6">
-          <PanelHead
-            icon="🏢"
-            iconClass="from-sky-500 to-cyan-400 shadow-[0_8px_24px_rgba(14,165,233,0.35)]"
-            title="By department"
-            caption={`${deptTotal} ${deptTotal === 1 ? "record" : "records"} · ${
-              stats.byDepartment.length
-            } ${stats.byDepartment.length === 1 ? "department" : "departments"} filing`}
-            action={
-              isAdminRole(user.role) ? (
+        {admin && (
+          <RiseCard delay={0.08} className="card p-5 sm:p-6">
+            <PanelHead
+              icon="🏢"
+              iconClass="from-sky-500 to-cyan-400 shadow-[0_8px_24px_rgba(14,165,233,0.35)]"
+              title="By department"
+              caption={`${deptTotal} ${deptTotal === 1 ? "record" : "records"} · ${
+                stats.byDepartment.length
+              } ${stats.byDepartment.length === 1 ? "department" : "departments"} filing`}
+              action={
                 <Link href="/departments" className="text-[13px] font-semibold text-brand-600 hover:underline">
                   Manage →
                 </Link>
-              ) : undefined
-            }
-          />
-          {stats.byDepartment.length ? (
-            <BarList rows={stats.byDepartment} />
-          ) : (
-            <p className="py-6 text-center text-sm text-ink-400">No documents yet.</p>
-          )}
-        </RiseCard>
+              }
+            />
+            {stats.byDepartment.length ? (
+              <BarList rows={stats.byDepartment} />
+            ) : (
+              <p className="py-6 text-center text-sm text-ink-400">No documents yet.</p>
+            )}
+          </RiseCard>
+        )}
       </div>
 
       {/* ------------------------------------------------------- Recent */}

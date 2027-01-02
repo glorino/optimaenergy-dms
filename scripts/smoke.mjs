@@ -1033,6 +1033,205 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   }
 }
 
+// ====================== Client corrections (round 2) ============
+{
+  // This block adds three sign-ins; start from a clean rate-limit slate so
+  // the login:ip bucket (20/300s) never trips over the whole run's sessions.
+  try {
+    const { spawnSync } = await import("node:child_process");
+    spawnSync(process.execPath, ["scripts/reset-ratelimits.mjs"], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+  } catch {
+    /* non-fatal */
+  }
+
+  // (a) Landing page — all supporting copy is white for visibility.
+  jar.clear();
+  const landing = await req("/login", { raw: true });
+  check("landing paragraph is white",
+    landing.text.includes("leading-relaxed text-white"), "class missing");
+  check("landing caption values are white",
+    landing.text.includes("uppercase tracking-wider text-white"), "class missing");
+  check("landing copyright is white",
+    landing.text.includes("text-xs text-white"), "class missing");
+
+  // (b) Products — the company deals only in AGO and PMS, everywhere.
+  await login("admin@optimaenergyresources.com", "Optima#Admin2026");
+  const adminNew = await req("/documents/new", { raw: true });
+  const opsId = (adminNew.text.match(/value="([0-9a-f-]{36})">Operations</) ?? [])[1] ?? null;
+  check("filing form offers only AGO and PMS",
+    adminNew.text.includes('value="AGO"') && adminNew.text.includes('value="PMS"') &&
+    !adminNew.text.includes('value="DPK"') && !adminNew.text.includes('value="JET_A1"'),
+    "product options trimmed");
+  const adminList = await req("/documents", { raw: true });
+  check("document filters offer only AGO and PMS",
+    !adminList.text.includes('value="DPK"') && !adminList.text.includes('value="JET_A1"'),
+    "filter options trimmed");
+
+  if (opsId) {
+    const badProduct = new FormData();
+    badProduct.set("title", `Product Probe ${RUN}`);
+    badProduct.set("documentType", "WAYBILL");
+    badProduct.set("product", "DPK");
+    badProduct.set("departmentId", opsId);
+    badProduct.set("filingYear", "2026");
+    badProduct.set("filingDate", "2026-07-04");
+    badProduct.set("file", new Blob(["x"], { type: "text/plain" }), `product-${RUN}.txt`);
+    const bad = await fetch(`${BASE}/api/documents`, {
+      method: "POST",
+      headers: { Cookie: cookieHeader() },
+      body: badProduct,
+    });
+    check("API refuses products outside AGO/PMS", bad.status === 400, `got ${bad.status}`);
+  } else {
+    check("API refuses products outside AGO/PMS", false, "no department id");
+    check("filing form offers only AGO and PMS", false, "no department id");
+  }
+
+  // (c) Dashboard — admin panels stay with admins.
+  const adminDash = await req("/dashboard", { raw: true });
+  check("admin dashboard keeps the By department panel",
+    adminDash.text.includes("By department"), "panel missing");
+  check("admin filing form shows the access level control",
+    adminNew.text.includes("Access level"), "control missing");
+  check("dashboard no longer shows Scoped access",
+    !adminDash.text.includes("Scoped access") , "stale hint");
+
+  // (d) Sidebar — the exact landing-page lockup (no stray O, no dot).
+  check("sidebar uses the landing logo lockup",
+    adminDash.text.includes("logo.jpeg") && !adminDash.text.includes("optima<span"),
+    "logo missing or old wordmark present");
+
+  // (e) Departments → View files scopes everything to that department.
+  const deptsPage = await req("/departments", { raw: true });
+  // The first card is Account (alphabetical); take its View files target.
+  const accId = (deptsPage.text.match(/href="\/documents\?department=([0-9a-f-]{36})"/) ?? [])[1] ?? null;
+  let crossFolderId = null;
+  if (accId) {
+    const scoped = await req(`/documents?department=${accId}`, { raw: true });
+    check("View files scopes the list to the chosen department",
+      scoped.text.includes("OPT/ACC/") &&
+      !scoped.text.includes("OPT/OPS/") &&
+      !scoped.text.includes("OPT/TRD/"),
+      "cross-department references visible");
+    // Folder panel: exactly one department tree (Account) — title+aria-label
+    // both carry the label, so count the title attribute only.
+    const newFolderTitles = scoped.text.match(/title="New folder in /g) ?? [];
+    check("View files scopes the folder panel to that department",
+      newFolderTitles.length === 1 && scoped.text.includes('title="New folder in Account"'),
+      `${newFolderTitles.length} department tree(s)`);
+
+    // A cross-department folder for the move refusal check below.
+    const cross = await req("/api/folders", {
+      method: "POST",
+      body: { departmentId: accId, name: `QA Cross ${RUN}` },
+    });
+    check("cross-department folder provisioned",
+      cross.status === 201 && cross.json?.ok, `${cross.status}`);
+    crossFolderId = cross.json?.folder?.id ?? null;
+  } else {
+    check("View files scopes the list to the chosen department", false, "no department link");
+    check("View files scopes the folder panel to that department", false, "no department link");
+    check("cross-department folder provisioned", false, "no department link");
+  }
+
+  // (f) Staff experience — the corrections from a normal user's seat.
+  await login(STAFF_EMAIL, "Smoke#Changed2026!");
+  const staffNew = await req("/documents/new", { raw: true });
+  check("staff filing form hides the access level control",
+    !staffNew.text.includes("Access level"), "control visible to staff");
+  check("staff filing form offers only AGO and PMS",
+    !staffNew.text.includes('value="DPK"') && !staffNew.text.includes('value="JET_A1"'),
+    "product options trimmed");
+
+  const staffDash = await req("/dashboard", { raw: true });
+  check("staff dashboard drops admin panels",
+    !staffDash.text.includes("By department") &&
+    !staffDash.text.includes("Scoped access") &&
+    !staffDash.text.includes("Active users") &&
+    staffDash.text.includes("Your department"),
+    "admin-only content visible");
+
+  // (g) File with a description, then move it (the drag & drop PATCH).
+  // The staff account's only department renders with `selected` on the option,
+  // so allow attributes between the value and the label.
+  const staffOps = (staffNew.text.match(/value="([0-9a-f-]{36})"[^>]*>Operations</) ?? [])[1] ?? null;
+  const description = `Move probe description ${RUN}`;
+  let probeId = null;
+  if (staffOps) {
+    const form = new FormData();
+    form.set("title", `Move Probe ${RUN}`);
+    form.set("description", description);
+    form.set("documentType", "WAYBILL");
+    form.set("product", "AGO");
+    form.set("departmentId", staffOps);
+    form.set("filingYear", "2026");
+    form.set("filingDate", "2026-07-05");
+    form.set("file", new Blob(["move probe"], { type: "text/plain" }), `move-${RUN}.txt`);
+    const up = await fetch(`${BASE}/api/documents`, {
+      method: "POST",
+      headers: { Cookie: cookieHeader() },
+      body: form,
+    });
+    const upj = await up.json().catch(() => null);
+    probeId = upj?.document?.id ?? null;
+    check("staff filing succeeds with a description",
+      up.status === 200 && upj?.ok && !!probeId, `${up.status}: ${JSON.stringify(upj)}`);
+  } else {
+    check("staff filing succeeds with a description", false, "no department id");
+  }
+
+  const ownFolder = staffOps
+    ? await req("/api/folders", { method: "POST", body: { departmentId: staffOps, name: `Move Folder ${RUN}` } })
+    : { status: 0, json: null };
+  check("staff can create a folder for the move",
+    ownFolder.status === 201 && ownFolder.json?.ok, `${ownFolder.status}`);
+  const ownFolderId = ownFolder.json?.folder?.id ?? null;
+
+  if (probeId && ownFolderId) {
+    // The API behind row drag & drop.
+    const moved = await req(`/api/documents/${probeId}`, {
+      method: "PATCH", body: { folderId: ownFolderId },
+    });
+    check("document moves into a folder (drag & drop)",
+      moved.status === 200 && moved.json?.ok, `${moved.status}: ${JSON.stringify(moved.json)}`);
+    const afterMove = await req(`/documents/${probeId}`, { raw: true });
+    check("moved document shows its folder",
+      afterMove.text.includes(`Move Folder ${RUN}`), "folder not shown");
+
+    const crossMove = crossFolderId
+      ? await req(`/api/documents/${probeId}`, { method: "PATCH", body: { folderId: crossFolderId } })
+      : { status: 0, json: null };
+    check("cross-department move is refused",
+      crossMove.status === 400, `got ${crossMove.status}`);
+
+    const back = await req(`/api/documents/${probeId}`, {
+      method: "PATCH", body: { folderId: null },
+    });
+    check("document can be moved back to Unfiled",
+      back.status === 200 && back.json?.ok, `${back.status}`);
+
+    check("description shows on the record for its reader",
+      afterMove.text.includes(description), "description missing");
+
+    // …and for every other role that can open it (client correction).
+    await login("admin@optimaenergyresources.com", "Optima#Admin2026");
+    const adminSees = await req(`/documents/${probeId}`, { raw: true });
+    check("description shows for other roles too",
+      adminSees.text.includes(description), "description missing for admin");
+  } else {
+    for (const n of [
+      "document moves into a folder (drag & drop)",
+      "moved document shows its folder",
+      "cross-department move is refused",
+      "document can be moved back to Unfiled",
+      "description shows on the record for its reader",
+      "description shows for other roles too",
+    ]) check(n, false, "no probe document");
+  }
+}
+
 // -------------------------------------------------- logout invalidates session
 {
   const out = await req("/api/auth/logout", { method: "POST" });

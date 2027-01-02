@@ -12,6 +12,7 @@ import Pagination from "@/components/pagination";
 import YearFilter from "@/components/year-filter";
 import DocumentFilters from "@/components/document-filters";
 import FolderBrowser from "@/components/folder-browser";
+import DraggableRow from "@/components/draggable-row";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +70,13 @@ export default async function DocumentsPage({
   ]);
 
   const allYears = [...new Set([...years, new Date().getFullYear()])].sort((a, b) => b - a);
+
+  // A department filter (Departments → "View files") scopes the folder panel
+  // as well — only that department's folders and counts are shown, never the
+  // trees of other departments (client correction).
+  const scopedTrees = filters.departmentId
+    ? trees.filter((t) => t.departmentId === filters.departmentId)
+    : trees;
 
   const activeFilterCount = [
     year, filters.departmentId, filters.type, filters.product, filters.status, filters.q,
@@ -147,13 +155,14 @@ export default async function DocumentsPage({
       )}
 
       <div className="mt-5 grid items-start gap-6 lg:grid-cols-[264px_minmax(0,1fr)]">
-        {/* Folder tree — creation is open to every role */}
+        {/* Folder tree — creation is open to every role; scoped to the active
+            department filter when one is set */}
         <aside className="lg:sticky lg:top-24">
           <FolderBrowser
-            trees={trees}
+            trees={scopedTrees}
             currentFolder={folderId && !unfiled ? folderId : null}
             unfiled={unfiled}
-            defaultDepartmentId={user.departmentId ?? trees[0]?.departmentId ?? null}
+            defaultDepartmentId={user.departmentId ?? filters.departmentId ?? scopedTrees[0]?.departmentId ?? null}
           />
         </aside>
 
@@ -195,17 +204,22 @@ export default async function DocumentsPage({
                   {result.rows.map((d) => {
                     const downloadable = canDownloadDocument(user, d);
                     return (
-                      <tr key={d.id} className="group transition hover:bg-brand/[0.05]">
+                      <DraggableRow
+                        key={d.id}
+                        id={d.id}
+                        className="group transition hover:bg-brand/[0.05]"
+                      >
                         <td className="px-4 py-3.5 align-top">
                           <Link
                             href={`/documents/${d.id}`}
+                            draggable={false}
                             className="font-mono text-[12.5px] font-bold text-brand-700 hover:underline"
                           >
                             {d.reference}
                           </Link>
                         </td>
                         <td className="max-w-[260px] px-4 py-3.5 align-top">
-                          <Link href={`/documents/${d.id}`} className="block">
+                          <Link href={`/documents/${d.id}`} draggable={false} className="block">
                             <span className="line-clamp-2 text-sm font-semibold text-black group-hover:underline">
                               {d.title}
                             </span>
@@ -257,6 +271,7 @@ export default async function DocumentsPage({
                           {downloadable ? (
                             <a
                               href={`/api/documents/${d.id}/download`}
+                              draggable={false}
                               className="btn-ghost btn-sm"
                               title={`Download ${d.file_name}`}
                             >
@@ -265,6 +280,7 @@ export default async function DocumentsPage({
                           ) : (
                             <a
                               href={`/api/documents/${d.id}/download?view=1`}
+                              draggable={false}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="btn-ghost btn-sm"
@@ -274,7 +290,7 @@ export default async function DocumentsPage({
                             </a>
                           )}
                         </td>
-                      </tr>
+                      </DraggableRow>
                     );
                   })}
                 </tbody>

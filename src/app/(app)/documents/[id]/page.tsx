@@ -126,7 +126,6 @@ export default async function DocumentDetailPage({
 
       <PageHeader
         title={doc.title}
-        subtitle={doc.description || undefined}
         actions={
           <DocumentActions
             documentId={doc.id}
@@ -165,6 +164,22 @@ export default async function DocumentDetailPage({
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         {/* ------------------------------------------------- Main column */}
         <div className="space-y-6">
+          {/* Description — spelled out for every viewer, exactly as it was
+              filled in at upload time (client correction: it must show for
+              all users who open the record). */}
+          <FadeIn className="card p-5 sm:p-6">
+            <h2 className="mb-3 text-base font-bold text-black">Description</h2>
+            {doc.description ? (
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-700">
+                {doc.description}
+              </p>
+            ) : (
+              <p className="text-sm text-ink-400">
+                No description was provided for this record.
+              </p>
+            )}
+          </FadeIn>
+
           <FadeIn className="card p-5 sm:p-6">
             <h2 className="mb-4 text-base font-bold text-black">Record details</h2>
             <dl className="grid gap-x-6 gap-y-3.5 sm:grid-cols-2">

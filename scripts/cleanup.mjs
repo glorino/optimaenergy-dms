@@ -66,6 +66,8 @@ const docs = await client.query(
        OR title LIKE 'Folder Filing %'
        OR title LIKE 'Version Probe %'
        OR title LIKE 'Manual Version Demo %'
+       OR title LIKE 'Move Probe %'
+       OR title LIKE 'Product Probe %'
        OR department_id IN (
       SELECT id FROM departments
       WHERE name LIKE 'Test Dept %'
@@ -83,6 +85,8 @@ const folders = await client.query(
        OR name LIKE 'Smoke Sub%'
        OR name LIKE 'Staff Folder %'
        OR name LIKE 'Cross Dept %'
+       OR name LIKE 'Move Folder %'
+       OR name LIKE 'QA Cross %'
        OR name = 'Remembered Folder'
     RETURNING name`,
 );

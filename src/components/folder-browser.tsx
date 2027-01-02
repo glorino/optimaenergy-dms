@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import type { FolderTree, FolderNode } from "@/lib/folders";
+import { DOC_DRAG_TYPE } from "@/components/draggable-row";
+import { useToast } from "@/components/toast";
 
 // ---------------------------------------------------------------------------
 // Folder tree panel — browse, create, rename and delete folders/sub-folders.
@@ -12,6 +14,7 @@ import type { FolderTree, FolderNode } from "@/lib/folders";
 //   • rename/delete only render for the creator or an administrator
 //   • selecting a folder rewrites ?folder= so the list shows its contents
 //     (sub-folders included — see descendantFolderIds in lib/documents.ts)
+//   • document rows can be dragged onto any folder to re-file them (all roles)
 // ---------------------------------------------------------------------------
 
 type Props = {
@@ -50,6 +53,7 @@ const Chevron = ({ open }: { open: boolean }) => (
 
 export default function FolderBrowser({ trees, currentFolder, unfiled, defaultDepartmentId }: Props) {
   const router = useRouter();
+  const { push } = useToast();
   const reduce = useReducedMotion();
 
   const firstDept = trees[0]?.departmentId ?? defaultDepartmentId ?? null;
@@ -61,8 +65,58 @@ export default function FolderBrowser({ trees, currentFolder, unfiled, defaultDe
   const [editName, setEditName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Folder id (or `unfiled:<dept>`) currently highlighted as a drop target. */
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   const toggle = (id: string) => setCollapsed((c) => ({ ...c, [id]: !c[id] }));
+
+  // ---------------------------------------------------------- Drag & drop
+  const isDocDrag = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types).includes(DOC_DRAG_TYPE);
+
+  /** Move a dragged document into a folder (null = Unfiled). All roles may. */
+  const moveTo = async (docId: string, folderId: string | null, label: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/documents/${docId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Unable to move the document.");
+      push("success", folderId ? `Re-filed into “${label}”` : "Moved to Unfiled");
+      router.refresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unable to move the document.";
+      setError(msg);
+      push("error", msg);
+    } finally {
+      setBusy(false);
+      setDropTarget(null);
+    }
+  };
+
+  const dropProps = (key: string, folderId: string | null, label: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!isDocDrag(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      setDropTarget(key);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      setDropTarget((t) => (t === key ? null : t));
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      const docId = e.dataTransfer.getData(DOC_DRAG_TYPE);
+      setDropTarget(null);
+      if (docId) void moveTo(docId, folderId, label);
+    },
+  });
 
   const go = (folderId: string | null) => {
     const params = new URLSearchParams(window.location.search);
@@ -197,8 +251,13 @@ export default function FolderBrowser({ trees, currentFolder, unfiled, defaultDe
     return (
       <li key={node.id}>
         <div
+          {...dropProps(node.id, node.id, node.name)}
           className={`group relative flex items-center gap-1 rounded-lg pr-1 transition-colors ${
-            active ? "bg-brand-50 ring-1 ring-brand-200" : "hover:bg-ink-50"
+            dropTarget === node.id
+              ? "bg-brand-50 ring-2 ring-brand-400"
+              : active
+                ? "bg-brand-50 ring-1 ring-brand-200"
+                : "hover:bg-ink-50"
           }`}
           style={{ paddingLeft: 4 + depth * 14 }}
         >
@@ -318,6 +377,9 @@ export default function FolderBrowser({ trees, currentFolder, unfiled, defaultDe
         <h2 className="text-[11px] font-bold uppercase tracking-wider text-ink-400">Folders</h2>
         <span className="text-[11px] tabular-nums text-ink-300">{totalDocs} docs</span>
       </div>
+      <p className="px-2 pb-1 text-[10.5px] leading-snug text-ink-300">
+        Drag a record onto a folder to re-file it.
+      </p>
 
       {/* Whole library */}
       <button
@@ -388,9 +450,14 @@ export default function FolderBrowser({ trees, currentFolder, unfiled, defaultDe
                   <li>
                     <button
                       type="button"
+                      {...dropProps(`unfiled:${tree.departmentId}`, null, "Unfiled")}
                       onClick={() => { const p = new URLSearchParams(window.location.search); p.set("unfiled", "1"); p.delete("folder"); p.delete("page"); router.push(`/documents?${p.toString()}`); }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition ${
-                        unfiled ? "bg-brand-50 font-semibold text-black ring-1 ring-brand-200" : "text-ink-500 hover:bg-ink-50"
+                        dropTarget === `unfiled:${tree.departmentId}`
+                          ? "bg-brand-50 font-semibold text-black ring-2 ring-brand-400"
+                          : unfiled
+                            ? "bg-brand-50 font-semibold text-black ring-1 ring-brand-200"
+                            : "text-ink-500 hover:bg-ink-50"
                       }`}
                       style={{ paddingLeft: 18 }}
                     >
